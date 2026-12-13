@@ -35,6 +35,7 @@ const PAID_FLASH_MODELS = [
 const FREE_VISION_MODELS = [
   'google/gemma-4-31b-it:free',
   'google/gemma-4-26b-a4b-it:free',
+  'meta/muse-ember-1.1:free',
   'nvidia/nemotron-3.5-super-vl:free',
   'openrouter/free',
 ];
@@ -234,43 +235,54 @@ async function callOpenRouter(
   for (const model of models) {
     if (signal.aborted) throw new Error('ABORTED');
     try {
-      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${key}`,
-          'Content-Type': 'application/json',
-          'HTTP-Referer': typeof window !== 'undefined' ? window.location.origin : 'https://0xckhong.github.io',
-          'X-Title': 'FitTracker',
-        },
-        body: JSON.stringify({
-          model,
-          messages,
-          temperature: 0.2,
-          max_tokens: 500,
-        }),
-        signal,
-      });
+      const sendRequest = (withLowReasoning: boolean) =>
+        fetch('https://openrouter.ai/api/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${key}`,
+            'Content-Type': 'application/json',
+            'HTTP-Referer': typeof window !== 'undefined' ? window.location.origin : 'https://0xckhong.github.io',
+            'X-Title': 'FitTracker',
+          },
+          body: JSON.stringify({
+            model,
+            messages,
+            temperature: 0.2,
+            max_tokens: 2048,
+            ...(withLowReasoning ? { reasoning: { effort: 'low' } } : {}),
+          }),
+          signal,
+        });
 
-      const payload = await response.json().catch(() => ({}));
+      let response = await sendRequest(true);
+      let payload = await response.json().catch(() => ({}));
+
+      // If an upstream provider rejects the `reasoning` parameter (HTTP 400), retry once without it
+      if (response.status === 400 && /reasoning/i.test(String(payload?.error?.message || ''))) {
+        response = await sendRequest(false);
+        payload = await response.json().catch(() => ({}));
+      }
 
       if (response.status === 401) {
         throw new Error('INVALID_KEY');
       }
 
       if (!response.ok) {
-        const errMsg = String(payload?.error?.message || response.status).slice(0, 120);
-        failures.push(`${model}: ${errMsg}`);
-        // 402 = insufficient credits -> immediately fall through to free models!
-        // 404 / 429 / 5xx -> try next fallback model!
+        const errMsg = String(payload?.error?.message || payload?.error?.metadata?.raw || response.status).slice(0, 160);
+        failures.push(`${model} (${response.status}): ${errMsg}`);
         continue;
       }
 
-      const content = payload?.choices?.[0]?.message?.content;
+      const msg = payload?.choices?.[0]?.message || {};
+      const content = msg?.content;
       const text = Array.isArray(content)
         ? content.map((part: any) => part?.text || '').join('\n')
         : String(content || '');
 
-      const parsed = parseModelJson(text);
+      let parsed = parseModelJson(text);
+      if (!parsed && typeof msg?.reasoning === 'string') {
+        parsed = parseModelJson(msg.reasoning);
+      }
       if (!parsed) {
         failures.push(`${model}: invalid_json`);
         continue;
@@ -288,13 +300,17 @@ async function callOpenRouter(
   }
 
   const joined = failures.join(' | ');
-  if (/rate limit|429/i.test(joined)) {
-    throw new Error('免費模型暫時繁忙（Rate Limit），等幾秒再試，或者喺 OpenRouter 入少少 Credit 用極速 Gemini Flash。');
+  if (/data policy|settings\/privacy|free model publication/i.test(joined)) {
+    throw new Error('免費模型需先開權限：請去 openrouter.ai/settings/privacy 開啟「Enable free endpoints」開關（只需開一次）。');
+  }
+  if (/rate limit|429|temporarily rate-limited/i.test(joined)) {
+    throw new Error('免費模型暫時繁忙（Rate Limit），請等 10 秒再試，或者喺 OpenRouter 入少少 Credit 用極速 Gemini Flash。');
   }
   if (/credits|402|insufficient/i.test(joined)) {
-    throw new Error('OpenRouter 餘額不足，而且免費模型暫時無回應。稍後再試或檢查 openrouter.ai 帳戶。');
+    throw new Error('OpenRouter 免費額度未開或餘額不足：請去 openrouter.ai/settings/privacy 開啟免費模型，或增值少少 Credit。');
   }
-  throw new Error('AI 估算暫時失敗，數字留空可以自己填。');
+  const briefReason = failures[failures.length - 1]?.slice(0, 90) || '無可用模型回應';
+  throw new Error(`AI 估算暫時失敗（${briefReason}）。`);
 }
 
 /** Direct browser -> OpenRouter text nutrition lookup (HK-compatible, zero Netlify). */

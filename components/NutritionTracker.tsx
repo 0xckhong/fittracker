@@ -1079,7 +1079,7 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
       const invalid = raw.includes('INVALID_KEY');
       const denied = invalid || raw.includes('GATE_REQUIRED') || raw.includes('KEY_REQUIRED');
       if (denied) setShowKeyInput(true);
-      const friendly = raw && !denied && !raw.includes('LOOKUP_FAILED') && !raw.includes('Origin') && !raw.includes('Failed to fetch') && raw.length < 110 ? raw : '';
+      const friendly = raw && !denied && !raw.includes('LOOKUP_FAILED') && !raw.includes('Origin') && !raw.includes('Failed to fetch') && !raw.includes('Load failed') && raw.length < 180 ? raw : '';
       const missed: LabelLookup = {
         found: false,
         name: q,
@@ -1313,8 +1313,8 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
                 saveFittrackerGate(e.target.value);
               }}
             />
-            <p className="text-[11px] text-slate-400 font-semibold">
-              免信用卡免費開 Key：<a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" className="text-indigo-600 underline">openrouter.ai/keys</a>（自動支援 Gemini Flash 及 $0 免費模型）
+            <p className="text-[11px] text-slate-400 font-semibold leading-snug">
+              1. 免費開 Key：<a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" className="text-indigo-600 underline">openrouter.ai/keys</a> · 2. 免費用戶去 <a href="https://openrouter.ai/settings/privacy" target="_blank" rel="noopener noreferrer" className="text-indigo-600 underline">settings/privacy</a> 開啟 Enable free endpoints
             </p>
           </div>
         )}
@@ -1783,8 +1783,8 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
                   value={gate}
                   onChange={e => { setGate(e.target.value); saveFittrackerGate(e.target.value); }}
                 />
-                <p className="text-[11px] text-[#8E8E93] px-1">
-                  免費攞 Key：<a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" className="text-[#1A3A6B] underline font-semibold">openrouter.ai/keys</a>（只儲喺呢部機，免 Netlify）
+                <p className="text-[11px] text-[#8E8E93] px-1 leading-snug">
+                  免費攞 Key：<a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" className="text-[#1A3A6B] underline font-semibold">openrouter.ai/keys</a> · 免費用戶記得去 <a href="https://openrouter.ai/settings/privacy" target="_blank" rel="noopener noreferrer" className="text-[#1A3A6B] underline font-semibold">settings/privacy</a> 開 Enable free endpoints
                 </p>
               </div>
             )}

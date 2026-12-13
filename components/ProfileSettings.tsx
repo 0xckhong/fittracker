@@ -475,7 +475,8 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                     </button>
                   </div>
                   <p className="text-[11px] text-[#8E8E93] mt-1 leading-snug">
-                    去 <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" className="text-[#1A3A6B] underline font-semibold">openrouter.ai/keys</a> 用 Google / GitHub 登入 → Create Key 複製貼上（免入信用卡都用到免費視覺模型）。
+                    1. 去 <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" className="text-[#1A3A6B] underline font-semibold">openrouter.ai/keys</a> 建立並貼上 Key。<br />
+                    2. 如用 $0 免費帳號，記得去 <a href="https://openrouter.ai/settings/privacy" target="_blank" rel="noopener noreferrer" className="text-[#1A3A6B] underline font-semibold">openrouter.ai/settings/privacy</a> 開啟 <b>Enable free endpoints</b>。
                   </p>
                 </div>
 
