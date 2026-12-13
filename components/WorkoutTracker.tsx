@@ -1093,7 +1093,7 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
       {/* SESSION & TEMPLATE EDITOR MODAL (SCHEME C COMPACT LOGBOOK) */}
       {showAddModal && (
         <div className="fixed inset-0 z-[300] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-[#F5F5F1] text-[#171717] w-full max-w-3xl sm:border sm:border-[#171717] sm:rounded-md h-[94vh] sm:h-auto sm:max-h-[90vh] flex flex-col overflow-hidden">
+          <div className="bg-[#F5F5F1] text-[#171717] w-full max-w-3xl border-t border-[#171717] sm:border sm:rounded-md h-[86dvh] sm:h-auto sm:max-h-[90vh] flex flex-col overflow-hidden">
             {/* Sticky Modal Header */}
             <div className="px-3.5 py-2.5 border-b border-[#171717] bg-[#F5F5F1] flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 min-w-0">

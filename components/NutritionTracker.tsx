@@ -1723,7 +1723,7 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
       {/* Compact Manual / Confirm AI Modal */}
       {showAddModal && (
         <div className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center p-3 bg-[#171717]/50">
-          <div className="bg-[#F5F5F1] border border-[#171717] rounded-md w-full max-w-md p-4 max-h-[90dvh] overflow-y-auto custom-scrollbar space-y-3.5">
+          <div className="bg-[#F5F5F1] border border-[#171717] rounded-md w-full max-w-md p-4 max-h-[85dvh] overflow-y-auto custom-scrollbar space-y-3.5">
             <div className="flex justify-between items-center pb-2 border-b border-[#171717]">
               <h2 className="text-sm font-bold">
                 {labelHint?.found ? '確認營養標籤' : labelHint ? '確認 AI 估算' : '手動新增食物'}
@@ -1827,7 +1827,7 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
       {/* Compact Modify Log Modal */}
       {editingLog && (
         <div className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center p-3 bg-[#171717]/50">
-          <div className="bg-[#F5F5F1] border border-[#171717] rounded-md w-full max-w-md p-4 max-h-[90dvh] overflow-y-auto custom-scrollbar space-y-3.5">
+          <div className="bg-[#F5F5F1] border border-[#171717] rounded-md w-full max-w-md p-4 max-h-[85dvh] overflow-y-auto custom-scrollbar space-y-3.5">
             <div className="flex justify-between items-center pb-2 border-b border-[#171717]">
               <h2 className="text-sm font-bold">修改飲食紀錄</h2>
               <button
