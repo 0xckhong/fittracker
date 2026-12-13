@@ -557,66 +557,68 @@ const sniffMightBeHeic = (file: File) => {
   return name.endsWith('.heic') || name.endsWith('.heif') || (file.type || '').toLowerCase().includes('hei');
 };
 
-const MacroBar: React.FC<{ label: string, current: number, goal: number, remainColor?: string }> = ({ label, current, goal, remainColor }) => {
-  const percent = Math.min(100, (current / (goal || 1)) * 100);
-  const remaining = Math.round((goal - current) * 10) / 10;
-  return (
-    <div className="space-y-2">
-      <div className="flex justify-between text-[10px] font-black uppercase tracking-widest">
-        <span>{label}</span>
-        <span>{Math.round(current)}g / {goal}g</span>
-      </div>
-      <div className="h-2 bg-white/10 rounded-full overflow-hidden">
-        <div 
-          className="h-full bg-white transition-all duration-500 ease-out"
-          style={{ width: `${percent}%` }}
-        />
-      </div>
-      <div className={`text-[10px] font-black ${remainColor || 'opacity-70'}`}>
-        {remaining >= 0 ? `${remaining}g left` : `${Math.abs(remaining)}g over`}
-      </div>
-    </div>
-  );
+const MEAL_LABELS_ZH: Record<MealType, string> = {
+  Breakfast: '早餐',
+  Lunch: '午餐',
+  Dinner: '晚餐',
+  Snack: '小食',
 };
 
-const InputWrapper: React.FC<{ label: string, value: any, onChange: (val: any) => void, type?: string, placeholder?: string }> = ({ label, value, onChange, type = "number", placeholder }) => (
+const WEEKDAY_ZH = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+
+const InputWrapper: React.FC<{ label: string; value: any; onChange: (val: any) => void; type?: string; placeholder?: string }> = ({
+  label,
+  value,
+  onChange,
+  type = 'number',
+  placeholder,
+}) => (
   <div>
-    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">{label}</label>
-    <input 
+    <label className="block text-xs text-[#57534E] mb-1">{label}</label>
+    <input
       type={type}
       placeholder={placeholder}
-      className="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-2 focus:ring-indigo-500 focus:outline-none font-bold shadow-inner transition-all focus:bg-white"
-      value={value === 0 && type === "number" ? '' : value}
-      onFocus={(e) => type === "number" && e.target.select()}
-      onChange={(e) => onChange(type === "number" ? (e.target.value === '' ? 0 : Number(e.target.value)) : e.target.value)}
+      className={`w-full px-2.5 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded focus:border-[#171717] focus:outline-none text-sm font-semibold ${
+        type === 'number' ? 'font-mono' : ''
+      }`}
+      value={value === 0 && type === 'number' ? '' : value}
+      onFocus={(e) => type === 'number' && e.target.select()}
+      onChange={(e) => onChange(type === 'number' ? (e.target.value === '' ? 0 : Number(e.target.value)) : e.target.value)}
     />
   </div>
 );
 
-const UnitSelector: React.FC<{ value: string, onChange: (val: string) => void }> = ({ value, onChange }) => {
+const UnitSelector: React.FC<{ value: string; onChange: (val: string) => void }> = ({ value, onChange }) => {
   const isCustom = !COMMON_UNITS.includes(value);
   const [customValue, setCustomValue] = useState(isCustom ? value : '');
 
   return (
-    <div className="space-y-3">
-      <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Measurement Unit</label>
-      <div className="grid grid-cols-4 gap-2">
-        {COMMON_UNITS.slice(0, 8).map(u => (
+    <div className="space-y-1.5">
+      <label className="block text-xs text-[#57534E]">單位</label>
+      <div className="grid grid-cols-4 gap-1.5">
+        {COMMON_UNITS.slice(0, 8).map((u) => (
           <button
             key={u}
             type="button"
-            onClick={() => { onChange(u); setCustomValue(''); }}
-            className={`py-2 px-1 rounded-xl text-[10px] font-black uppercase transition-all border ${value === u ? 'bg-indigo-600 border-indigo-600 text-white shadow-md' : 'bg-white border-slate-200 text-slate-400 hover:border-indigo-300'}`}
+            onClick={() => {
+              onChange(u);
+              setCustomValue('');
+            }}
+            className={`py-1 px-1 rounded font-mono text-xs font-medium border transition-colors ${
+              value === u ? 'bg-[#171717] border-[#171717] text-[#F5F5F1]' : 'bg-[#FAF9F6] border-[#CFCBC0] text-[#57534E] hover:border-[#171717]'
+            }`}
           >
             {u}
           </button>
         ))}
       </div>
       <div className="relative">
-        <input 
+        <input
           type="text"
-          placeholder="Or type custom unit (e.g. tub)..."
-          className={`w-full p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none font-bold text-xs shadow-inner transition-all ${isCustom ? 'ring-2 ring-indigo-500 bg-white' : ''}`}
+          placeholder="或自訂單位（例如 碗、件、盒）"
+          className={`w-full px-2.5 py-1.5 bg-[#FAF9F6] border rounded text-xs font-medium outline-none ${
+            isCustom ? 'border-[#171717]' : 'border-[#CFCBC0]'
+          }`}
           value={customValue}
           onChange={(e) => {
             const v = e.target.value;
@@ -624,7 +626,7 @@ const UnitSelector: React.FC<{ value: string, onChange: (val: string) => void }>
             onChange(v || 'g');
           }}
         />
-        {isCustom && customValue && <Check className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-indigo-500" />}
+        {isCustom && customValue && <Check className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#171717]" />}
       </div>
     </div>
   );
@@ -1142,666 +1144,932 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
     const [y, m, d] = selectedDate.split('-').map(Number);
     return new Date(y, (m || 1) - 1, d || 1);
   })();
-  const dateLabel = `${selectedDate === getLocalDateString(new Date()) ? 'Today ' : ''}${viewed.getMonth() + 1}/${viewed.getDate()} (${viewed.toLocaleDateString('en-US', { weekday: 'short' })})`;
-  const mealKcal = (meal: MealType) => Math.round((groupedLogs[meal] || []).reduce((sum, log) => sum + (log.calories * (log.loggedAmount / (log.baseAmount || 100))), 0));
-  const openMeal = (meal: MealType) => { setSelectedMeal(meal); setFoodPane('grid'); };
+  const isToday = selectedDate === getLocalDateString(new Date());
+  const dateLabel = `${viewed.getMonth() + 1}月${viewed.getDate()}日 ${WEEKDAY_ZH[viewed.getDay()]}`;
+  const mealKcal = (meal: MealType) =>
+    Math.round((groupedLogs[meal] || []).reduce((sum, log) => sum + log.calories * (log.loggedAmount / (log.baseAmount || 100)), 0));
+  const openMeal = (meal: MealType) => {
+    setSelectedMeal(meal);
+    setFoodPane('grid');
+  };
   const openManual = () => {
     setLabelHint(null);
     setNewFood({ name: '', calories: 0, protein: 0, carbs: 0, fats: 0, isFavorite: false, baseAmount: 100, unit: 'g', category: 'Other' });
     setLogDate(selectedDate);
     setShowAddModal(true);
   };
-  const tick = (pct: number) => (
-    <div className="relative h-2 mt-2">
-      <div className="absolute left-0 right-0 top-[3px] h-[2px] bg-[#E6E6EA] rounded" />
-      <div className="absolute top-0 w-[2px] h-2 bg-[#1C1C1E] rounded" style={{ left: `${Math.min(96, Math.max(0, pct))}%` }} />
-    </div>
-  );
 
   return (
-    <div className="space-y-4">
-      <input type="file" accept="image/*,.heic,.heif,image/heic,image/heif,image/jpeg,image/png" capture="environment" className="hidden" ref={scanInputRef} onChange={handleScanImage} />
-      <input type="file" accept="image/*,.heic,.heif,image/heic,image/heif,image/jpeg,image/png" className="hidden" ref={libraryInputRef} onChange={handleScanImage} />
+    <div className="space-y-3 tnum">
+      <input
+        type="file"
+        accept="image/*,.heic,.heif,image/heic,image/heif,image/jpeg,image/png"
+        capture="environment"
+        className="hidden"
+        ref={scanInputRef}
+        onChange={handleScanImage}
+      />
+      <input
+        type="file"
+        accept="image/*,.heic,.heif,image/heic,image/heif,image/jpeg,image/png"
+        className="hidden"
+        ref={libraryInputRef}
+        onChange={handleScanImage}
+      />
 
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-1 text-[17px] font-semibold tracking-tight">
-          <button type="button" onClick={() => changeDate(-1)} className="p-1 text-[#8E8E93]" aria-label="Previous day"><ChevronLeft className="w-5 h-5" /></button>
-          <span>{dateLabel}</span>
-          <button type="button" onClick={() => changeDate(1)} className="p-1 text-[#8E8E93]" aria-label="Next day"><ChevronRight className="w-5 h-5" /></button>
-        </div>
-        <div className="bg-[#E6E5EA] rounded-full p-[3px] flex h-[34px]">
-          <button type="button" onClick={() => setFoodPane('day')} className={`px-3 rounded-full text-sm font-semibold ${foodPane === 'day' ? 'bg-white text-[#1C1C1E] shadow-sm' : 'text-[#8E8E93]'}`}>Day</button>
-          <button type="button" onClick={() => setFoodPane('grid')} className={`px-3 rounded-full text-sm font-semibold ${foodPane === 'grid' ? 'bg-white text-[#1C1C1E] shadow-sm' : 'text-[#8E8E93]'}`}>Grid</button>
-        </div>
-      </div>
-
-      {foodPane === 'day' && (
-        <>
-          <div className="bg-white rounded-[26px] px-[18px] py-4 shadow-[0_8px_24px_rgba(20,20,30,0.03)]">
-            <div className="flex items-center justify-between text-[13px] text-[#8E8E93]">
-              <span>{selectedDate} {viewed.toLocaleDateString('en-US', { weekday: 'short' })}</span>
-              <span className="text-[#1A3A6B] font-bold tracking-tight">fit</span>
-            </div>
-            <p className="mt-2 text-[17px] font-bold">Calorie Intake</p>
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-[54px] leading-none font-bold tracking-tight">{Math.round(dayTotals.calories).toLocaleString()}</span>
-              <span className="text-[18px] text-[#8E8E93]">/ {Math.round(activeGoal.calories).toLocaleString()} kcal</span>
-            </div>
-            {tick((dayTotals.calories / (activeGoal.calories || 1)) * 100)}
-            <div className="grid grid-cols-3 gap-3 mt-4">
-              {[
-                ['Protein', dayTotals.protein, activeGoal.protein],
-                ['Fat', dayTotals.fats, activeGoal.fats],
-                ['Carbs', dayTotals.carbs, activeGoal.carbs],
-              ].map(([label, current, goal]) => (
-                <div key={String(label)}>
-                  <p className="text-[13px] text-[#8E8E93]">{label}</p>
-                  <p className="text-[15px] font-bold">{Number(current).toFixed(1)} <span className="text-[#8E8E93] font-medium">/ {goal} g</span></p>
-                  {tick((Number(current) / (Number(goal) || 1)) * 100)}
-                </div>
-              ))}
-            </div>
-          </div>
-          {profile.weight > 0 && <p className="px-1 text-sm text-[#8E8E93]">{profile.weight} kg</p>}
-          <div className="bg-white rounded-[26px] px-[18px] pt-4 pb-2 shadow-[0_8px_24px_rgba(20,20,30,0.03)]">
-            <div className="flex items-baseline justify-between mb-1">
-              <h2 className="text-[20px] font-bold">Meals</h2>
-              <span className="text-sm text-[#8E8E93]">Remaining {remaining.calories.toLocaleString()} kcal</span>
-            </div>
-            {(['Breakfast', 'Lunch', 'Dinner'] as MealType[]).map(meal => {
-              const logs = groupedLogs[meal] || [];
-              return (
-                <div key={meal} className="border-t border-[#F0F0F2] first:border-0">
-                  <div className="flex items-center gap-3 py-3">
-                    <div className="w-11 h-11 rounded-[14px] bg-[#F3F3F5] text-[#8E8E93] grid place-items-center shrink-0">{MEAL_ICONS[meal]}</div>
-                    <button type="button" className="flex-1 text-left min-w-0" onClick={() => logs[0] && startEditing(logs[0] as PreciseLogEntry)}>
-                      <p className="text-[16px] font-semibold">{meal}</p>
-                      <p className={`text-sm ${logs.length ? 'text-[#8E8E93]' : 'text-[#1A3A6B]'}`}>{logs.length ? `${logs[0].name} · ${mealKcal(meal)} kcal` : 'Add Meal'}</p>
-                    </button>
-                    <button type="button" onClick={() => openMeal(meal)} className="w-[26px] h-[26px] rounded-full border-[1.6px] border-[#1A3A6B] text-[#1A3A6B] grid place-items-center shrink-0" aria-label={`Add ${meal}`}><Plus className="w-3.5 h-3.5" /></button>
-                  </div>
-                </div>
-              );
-            })}
-            <button type="button" onClick={() => openMeal('Snack')} className="w-full flex items-center gap-2 py-3 border-t border-[#F0F0F2] text-[#1A3A6B] font-semibold">
-              <Plus className="w-4 h-4" /> Add a snack{mealKcal('Snack') ? ` · ${mealKcal('Snack')} kcal` : ''}
-            </button>
-          </div>
-          <button type="button" onClick={() => setPhotoOpen(true)} className="fixed z-[60] right-[22px] w-[58px] h-[58px] rounded-full bg-[#1A3A6B] text-white grid place-items-center shadow-[0_8px_18px_rgba(26,58,107,0.32)]" style={{ bottom: 'calc(env(safe-area-inset-bottom) + 96px)' }} aria-label="Photo estimate">
-            <Camera className="w-6 h-6" />
+      {/* Editorial Top Rule Bar */}
+      <div className="flex items-center justify-between pb-2 border-b border-[#171717]">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => changeDate(-1)}
+            className="p-1 -ml-1 text-[#57534E] hover:text-[#171717]"
+            aria-label="Previous day"
+          >
+            <ChevronLeft className="w-4 h-4" />
           </button>
-        </>
-      )}
-
-      {foodPane === 'grid' && (
-      <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-[#8E8E93]">Logging to {selectedMeal}</p>
-        <button type="button" onClick={openManual} className="text-sm font-semibold text-[#1A3A6B]">Manual</button>
-      </div>
-
-      {/* Remaining + quick macros */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-slate-900 text-white rounded-[2rem] p-6 shadow-xl">
-          <p className="text-[10px] font-black uppercase tracking-widest text-white/50 mb-3">Remaining today</p>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {[
-              { label: 'kcal', v: remaining.calories, g: activeGoal.calories, c: dayTotals.calories },
-              { label: 'P g', v: remaining.protein, g: activeGoal.protein, c: dayTotals.protein },
-              { label: 'C g', v: remaining.carbs, g: activeGoal.carbs, c: dayTotals.carbs },
-              { label: 'F g', v: remaining.fats, g: activeGoal.fats, c: dayTotals.fats },
-            ].map(x => (
-              <div key={x.label} className="bg-white/10 rounded-2xl p-3">
-                <p className="text-[9px] font-black uppercase opacity-50">{x.label}</p>
-                <p className={`text-2xl font-black ${x.v < 0 ? 'text-rose-300' : 'text-emerald-300'}`}>{x.v}</p>
-                <p className="text-[9px] opacity-40 font-bold">{Math.round(x.c)}/{x.g}</p>
-              </div>
-            ))}
-          </div>
+          <span className="text-[15px] font-bold tracking-tight">{dateLabel}</span>
+          {isToday && <span className="font-mono text-[11px] text-[#57534E] ml-1">今日</span>}
+          <button
+            type="button"
+            onClick={() => changeDate(1)}
+            className="p-1 text-[#57534E] hover:text-[#171717]"
+            aria-label="Next day"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
         </div>
 
-        <div className="bg-white border border-slate-100 rounded-[2rem] p-6 shadow-sm">
-          <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-3">Quick add macros (g)</p>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
-            <input className="col-span-2 sm:col-span-4 p-3 bg-slate-50 border rounded-xl font-bold text-xs" placeholder="Label (optional)" value={quickMacros.name} onChange={e => setQuickMacros({ ...quickMacros, name: e.target.value })} />
-            <input type="number" className="p-3 bg-emerald-50 border border-emerald-100 rounded-xl font-black text-sm" placeholder="P" value={quickMacros.protein || ''} onFocus={e => e.target.select()} onChange={e => setQuickMacros({ ...quickMacros, protein: Number(e.target.value) || 0 })} />
-            <input type="number" className="p-3 bg-amber-50 border border-amber-100 rounded-xl font-black text-sm" placeholder="C" value={quickMacros.carbs || ''} onFocus={e => e.target.select()} onChange={e => setQuickMacros({ ...quickMacros, carbs: Number(e.target.value) || 0 })} />
-            <input type="number" className="p-3 bg-rose-50 border border-rose-100 rounded-xl font-black text-sm" placeholder="F" value={quickMacros.fats || ''} onFocus={e => e.target.select()} onChange={e => setQuickMacros({ ...quickMacros, fats: Number(e.target.value) || 0 })} />
-            <div className="p-3 bg-slate-900 text-white rounded-xl flex items-center justify-center font-black text-xs">
-              {caloriesFromMacros(quickMacros.protein, quickMacros.carbs, quickMacros.fats)} kcal
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2 items-center">
-            <select className="p-2 bg-slate-50 border rounded-xl text-[10px] font-black" value={selectedMeal} onChange={e => setSelectedMeal(e.target.value as MealType)}>
-              {MEAL_TYPES.map(m => <option key={m} value={m}>{m}</option>)}
-            </select>
-            <button onClick={handleQuickMacroLog} className="flex-1 py-3 bg-indigo-600 text-white rounded-xl font-black text-xs uppercase tracking-widest">Add to quota</button>
-          </div>
-        </div>
-      </div>
-
-      {/* AI text + Google */}
-      <div className="bg-white rounded-3xl p-5 shadow-sm border border-indigo-100 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-indigo-600" />
-            <div>
-              <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest">AI Search Macros</h3>
-              <p className="text-[10px] text-slate-400 font-bold">OpenRouter 香港直連（免 Netlify）· 確認先入帳</p>
-            </div>
-          </div>
-          {gate.trim() && (
-            <button
-              type="button"
-              onClick={() => setShowKeyInput(v => !v)}
-              className="text-[11px] font-bold text-indigo-600 shrink-0"
-            >
-              {showKeyInput ? '收起 Key' : '更改 Key'}
-            </button>
-          )}
-        </div>
-        {(!gate.trim() || showKeyInput) && (
-          <div className="space-y-1.5">
-            <input
-              type="password"
-              autoComplete="off"
-              className="w-full p-3 bg-slate-50 border rounded-xl font-bold text-sm"
-              placeholder="貼入 OpenRouter API Key（sk-or-v1-...，只留喺呢部機）"
-              value={gate}
-              onChange={e => {
-                setGate(e.target.value);
-                saveFittrackerGate(e.target.value);
-              }}
-            />
-            <p className="text-[11px] text-slate-400 font-semibold leading-snug">
-              1. 免費開 Key：<a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" className="text-indigo-600 underline">openrouter.ai/keys</a> · 2. 免費用戶去 <a href="https://openrouter.ai/settings/privacy" target="_blank" rel="noopener noreferrer" className="text-indigo-600 underline">settings/privacy</a> 開啟 Enable free endpoints
-            </p>
-          </div>
-        )}
-        <div className="flex flex-col sm:flex-row gap-2">
-          <input
-            className="flex-1 p-3 bg-slate-50 border rounded-xl font-bold text-sm"
-            placeholder='例如 叉燒油雞髀飯走汁去皮'
-            value={aiFoodQuery}
-            onChange={e => setAiFoodQuery(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') handleAiTextEstimate(); }}
-          />
-          <button onClick={handleAiTextEstimate} disabled={isAiTextLoading || !aiFoodQuery.trim()} className="px-4 py-3 bg-indigo-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest disabled:opacity-40 flex items-center justify-center gap-2">
-            {isAiTextLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-            AI estimate
+        <div className="flex items-center border border-[#CFCBC0] rounded p-0.5 text-xs">
+          <button
+            type="button"
+            onClick={() => setFoodPane('day')}
+            className={`px-2.5 py-0.5 rounded-sm font-medium transition-colors ${
+              foodPane === 'day' ? 'bg-[#171717] text-[#F5F5F1]' : 'text-[#57534E]'
+            }`}
+          >
+            日誌
           </button>
           <button
-            onClick={() => aiFoodQuery.trim() && window.open(googleNutritionSearchUrl(aiFoodQuery.trim()), '_blank', 'noopener,noreferrer')}
-            disabled={!aiFoodQuery.trim()}
-            className="px-4 py-3 bg-slate-100 text-slate-700 rounded-xl font-black text-[10px] uppercase tracking-widest disabled:opacity-40 flex items-center justify-center gap-2"
+            type="button"
+            onClick={() => setFoodPane('grid')}
+            className={`px-2.5 py-0.5 rounded-sm font-medium transition-colors ${
+              foodPane === 'grid' ? 'bg-[#171717] text-[#F5F5F1]' : 'text-[#57534E]'
+            }`}
           >
-            <Globe className="w-4 h-4" /> Google
+            搜尋 / AI
           </button>
         </div>
-        {labelHint && !showAddModal && !labelHint.found && (
-          <p className="text-xs font-bold text-amber-700">{labelHint.message || '未搵到包裝標籤。數字留空，可以開 Google 或者自己填。'}</p>
-        )}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <div className="lg:col-span-2 space-y-6">
-          <div className="bg-white rounded-3xl p-6 shadow-sm border border-indigo-100 flex flex-col gap-4">
-            <div className="flex flex-col md:flex-row items-center gap-4">
-            <div className="p-3 bg-indigo-600 text-white rounded-2xl shadow-lg shadow-indigo-100">
-              {isAiScanning ? <Loader2 className="w-6 h-6 animate-spin" /> : <Scan className="w-6 h-6" />}
-            </div>
-            <div className="flex-1">
-              <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest">上傳相</h3>
-              <p className="text-sm font-bold text-slate-800">估卡路里，確認先入帳</p>
-            </div>
-            <div className="flex wrap gap-2 w-full md:w-auto">
-              <button onClick={() => { if (!gate.trim()) return; scanModeRef.current = 'dish'; setScanMode('dish'); libraryInputRef.current?.click(); }} disabled={isAiScanning || !gate.trim()} className="flex-1 md:flex-none flex items-center justify-center space-x-2 px-4 py-3 bg-slate-50 border rounded-xl font-black text-[10px] uppercase tracking-widest disabled:opacity-40"><ImageIcon className="w-4 h-4 text-amber-500" /><span>相簿</span></button>
-              <button onClick={() => { if (!gate.trim()) return; scanModeRef.current = 'label'; setScanMode('label'); scanInputRef.current?.click(); }} disabled={isAiScanning || !gate.trim()} className="flex-1 md:flex-none flex items-center justify-center space-x-2 px-4 py-3 bg-slate-50 border rounded-xl font-black text-[10px] uppercase tracking-widest disabled:opacity-40"><FileText className="w-4 h-4 text-indigo-500" /><span>標籤</span></button>
-              <button onClick={() => { if (!gate.trim()) return; scanModeRef.current = 'dish'; setScanMode('dish'); scanInputRef.current?.click(); }} disabled={isAiScanning || !gate.trim()} className="flex-1 md:flex-none flex items-center justify-center space-x-2 px-4 py-3 bg-indigo-50 text-indigo-700 border border-indigo-100 rounded-xl font-black text-[10px] uppercase tracking-widest disabled:opacity-40"><Camera className="w-4 h-4" /><span>影食物</span></button>
-            </div>
-            </div>
-            {(!gate.trim() || showKeyInput) && (
-              <input
-                type="password"
-                autoComplete="off"
-                className="w-full p-3 bg-slate-50 border rounded-xl font-bold text-sm"
-                placeholder="貼入 OpenRouter API Key（sk-or-v1-...，冇 Key 唔可以影相）"
-                value={gate}
-                onChange={(e) => {
-                  setGate(e.target.value);
-                  saveFittrackerGate(e.target.value);
-                }}
-              />
-            )}
-            <input
-              className="w-full p-3 bg-slate-50 border rounded-xl font-bold text-sm"
-              placeholder="可選補充：半碟白飯、蒸魚、少油。寫完再影。"
-              maxLength={180}
-              value={photoNote}
-              disabled={isAiScanning}
-              onChange={(e) => {
-                photoNoteRef.current = e.target.value;
-                setPhotoNote(e.target.value);
-              }}
-            />
+      {/* Compact Remaining Quota & Action Strip (shared top summary) */}
+      <div className="py-2 border-b border-[#DCDAD2] flex items-end justify-between gap-2">
+        <div>
+          <span className="text-xs text-[#57534E]">
+            今日剩餘配額{profile.weight > 0 ? ` · ${profile.weight}kg` : ''}
+          </span>
+          <div className="flex items-baseline gap-2 mt-0.5">
+            <span
+              className={`font-mono text-[28px] leading-none font-bold tracking-tight ${
+                remaining.calories < 0 ? 'text-[#9F2F2D]' : 'text-[#171717]'
+              }`}
+            >
+              {remaining.calories.toLocaleString()}
+            </span>
+            <span className="font-mono text-xs text-[#57534E]">
+              KCAL（{Math.round(dayTotals.calories)}/{Math.round(activeGoal.calories)}）
+            </span>
           </div>
+        </div>
 
-          {selectedPreviewFood && adjustedPreviewNutrition && (
-            <div className="bg-white rounded-[2.5rem] p-8 shadow-2xl border border-indigo-50 animate-in fade-in duration-300 relative overflow-hidden overflow-x-hidden">
-              <div className="absolute top-0 right-0 p-8">
-                <button onClick={() => setSelectedPreviewFood(null)} className="p-2 hover:bg-slate-100 rounded-full transition-colors"><X className="w-6 h-6 text-slate-300" /></button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={openManual}
+            className="px-2.5 py-1.5 rounded border border-[#CFCBC0] bg-[#ECEBE4] text-xs font-medium text-[#171717]"
+          >
+            手動
+          </button>
+          <button
+            type="button"
+            onClick={() => setPhotoOpen(true)}
+            className="px-2.5 py-1.5 rounded bg-[#171717] text-[#F5F5F1] text-xs font-medium flex items-center gap-1 active:scale-[0.98]"
+          >
+            <Camera className="w-3.5 h-3.5" />
+            <span>AI 影相</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Single-Row Monospace Macro Strip */}
+      <div className="grid grid-cols-3 gap-3 py-1.5 border-b border-[#DCDAD2] font-mono text-xs">
+        {[
+          { label: 'P', cur: dayTotals.protein, goal: activeGoal.protein },
+          { label: 'C', cur: dayTotals.carbs, goal: activeGoal.carbs },
+          { label: 'F', cur: dayTotals.fats, goal: activeGoal.fats },
+        ].map((m) => {
+          const pct = Math.min(100, Math.max(0, (m.cur / (m.goal || 1)) * 100));
+          const over = m.cur > m.goal;
+          return (
+            <div key={m.label} className="space-y-1">
+              <div className="flex justify-between">
+                <span className="text-[#57534E]">{m.label}</span>
+                <span>
+                  <b className={over ? 'text-[#9F2F2D]' : 'text-[#171717]'}>{Math.round(m.cur * 10) / 10}</b>
+                  <span className="text-[#78716C]">/{m.goal}g</span>
+                </span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
-                <div className="aspect-square bg-slate-50 rounded-[2rem] overflow-hidden relative border border-slate-100 flex items-center justify-center shadow-inner">
-                  {selectedPreviewFood.imageUrl ? <img src={selectedPreviewFood.imageUrl} className="w-full h-full object-cover" /> : <Utensils className="w-16 h-16 text-slate-200" />}
+              <div className="h-[2px] bg-[#E2E0D8]">
+                <div className={`h-full ${over ? 'bg-[#9F2F2D]' : 'bg-[#171717]'}`} style={{ width: `${pct}%` }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* PANE 1: DAY LOGBOOK — Every meal and every logged item visible cleanly */}
+      {foodPane === 'day' && (
+        <div className="divide-y divide-[#DCDAD2] border-b border-[#DCDAD2]">
+          {MEAL_TYPES.map((meal) => {
+            const logs = groupedLogs[meal] || [];
+            const kcal = mealKcal(meal);
+            return (
+              <div key={meal} className="py-2.5 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-[13px] font-bold">{MEAL_LABELS_ZH[meal]}</span>
+                    <span className="font-mono text-xs text-[#57534E]">{kcal > 0 ? `${kcal} kcal` : '未記錄'}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openMeal(meal)}
+                    className="font-mono text-xs text-[#171717] hover:underline px-1.5 py-0.5"
+                  >
+                    + 加食物
+                  </button>
                 </div>
-                <div className="flex flex-col h-full space-y-6">
-                  <div>
-                    <span className="text-[10px] font-black uppercase text-slate-400">{selectedPreviewFood.category || 'Other'}</span>
-                    <h3 className="text-3xl font-black text-slate-800 leading-tight mb-2">{selectedPreviewFood.name}</h3>
-                  </div>
-                  <div className="space-y-4">
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Quantity ({selectedPreviewFood.unit})</label>
-                        <input type="number" className="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl font-black text-xl text-slate-800 shadow-inner" value={logAmount === 0 ? '' : logAmount} onFocus={(e) => e.target.select()} onChange={(e) => setLogAmount(e.target.value === '' ? 0 : Number(e.target.value))} />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Session</label>
-                        <select className="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 shadow-inner" value={selectedMeal} onChange={(e) => setSelectedMeal(e.target.value as MealType)}>
-                          {MEAL_TYPES.map(m => <option key={m} value={m}>{m}</option>)}
-                        </select>
-                      </div>
-                    </div>
-                    <div className="bg-slate-900 rounded-[1.5rem] p-6 text-white">
-                      <div className="text-4xl font-black">{adjustedPreviewNutrition.calories} <span className="text-sm opacity-40">kcal</span></div>
-                      <div className="grid grid-cols-3 gap-2 mt-4 text-[10px] font-black uppercase">
-                        <div className="text-emerald-400">P: {adjustedPreviewNutrition.protein}g</div>
-                        <div className="text-amber-400">C: {adjustedPreviewNutrition.carbs}g</div>
-                        <div className="text-rose-400">F: {adjustedPreviewNutrition.fats}g</div>
-                      </div>
-                    </div>
-                  </div>
-                  <button onClick={() => { handleLogFood(selectedPreviewFood, logAmount, selectedMeal, logDate); setSelectedPreviewFood(null); }} className="w-full py-5 bg-indigo-600 text-white rounded-[1.5rem] font-black text-lg shadow-xl hover:bg-indigo-700 transition-all">Add to {selectedMeal}</button>
-                </div>
-              </div>
-            </div>
-          )}
 
-          <div className="bg-white rounded-[1.5rem] p-6 shadow-sm border border-slate-100">
-            <div className="flex items-center justify-between mb-6">
-              <div className="flex bg-slate-100 p-1 rounded-xl">
-                 <button 
-                  onClick={() => setSearchSource('Database')} 
-                  className={`px-4 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${searchSource === 'Database' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
-                 >
-                    Database
-                 </button>
-                 <button 
-                  onClick={() => setSearchSource('History')} 
-                  className={`px-4 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${searchSource === 'History' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
-                 >
-                    History
-                 </button>
-              </div>
-              <h3 className="text-sm font-black text-slate-800 flex items-center uppercase tracking-tight">
-                {searchSource === 'Database' ? <Utensils className="w-4 h-4 mr-2 text-indigo-500" /> : <HistoryIcon className="w-4 h-4 mr-2 text-emerald-500" />}
-                {searchSource} Search
-              </h3>
-            </div>
-            
-            <div className="flex flex-col sm:flex-row gap-2 mb-4">
-              <div className="relative flex-1">
-                <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 w-4 h-4" />
-                <input 
-                  type="text" 
-                  placeholder={searchSource === 'Database' ? "Search Nutribite, McDonalds, KFC, TamJai..." : "Search your previous logs..."} 
-                  className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/10 transition-all font-bold text-xs shadow-inner" 
-                  value={searchTerm} 
-                  onChange={(e) => setSearchTerm(e.target.value)} 
-                />
-              </div>
-              {searchSource === 'Database' && (
-                <select className="p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 text-xs shadow-inner outline-none" value={selectedCategory} onChange={(e) => setSelectedCategory(e.target.value)}>
-                  <option value="All">All Categories</option>
-                  <option value="Main">Mains</option>
-                  <option value="Protein">Proteins</option>
-                  <option value="Vegetables">Vegetables</option>
-                  <option value="Grains">Grains</option>
-                  <option value="Snacks">Snacks</option>
-                  <option value="Drinks">Drinks</option>
-                  <option value="Soups">Soups</option>
-                  <option value="Dairy">Dairy</option>
-                  <option value="Fats">Fats</option>
-                </select>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-[380px] overflow-y-auto pr-1 custom-scrollbar p-1">
-              {combinedLibrary.length === 0 ? (
-                <div className="col-span-2 py-12 text-center text-slate-300 flex flex-col items-center gap-2">
-                   <Search className="w-8 h-8 opacity-20" />
-                   <p className="font-bold uppercase text-[10px] italic">No results in {searchSource.toLowerCase()}</p>
-                </div>
-              ) : combinedLibrary.map(food => {
-                const isPersonal = favorites.some(f => f.id === food.id);
-                const isBeingDeleted = deletingLibraryId === food.id;
-                const isHistoryItem = 'loggedAmount' in food;
-                
-                return (
-                  <div key={food.id + (isHistoryItem ? (food as any).timestamp : '')} onClick={() => handleSelectFood(food)} className={`flex items-center space-x-3 p-2.5 border rounded-xl transition-all cursor-pointer group shadow-sm ${isBeingDeleted ? 'bg-rose-50 border-rose-200' : 'border-slate-50 hover:bg-indigo-50/50 bg-white'}`}>
-                    <div className={`w-9 h-9 rounded-lg border flex items-center justify-center font-black relative overflow-hidden flex-shrink-0 ${isHistoryItem ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-50 text-indigo-600'}`}>
-                      {food.imageUrl ? <img src={food.imageUrl} className="w-full h-full object-cover" /> : <span className="text-sm">{food.name.charAt(0)}</span>}
-                      {!isPersonal && !isHistoryItem && <Globe className="absolute top-0 right-0 w-1.5 h-1.5 text-amber-500 m-0.5" />}
-                      {isHistoryItem && <Clock className="absolute top-0 right-0 w-2 h-2 text-emerald-300 m-0.5" />}
-                    </div>
-                    <div className="flex-1 overflow-hidden">
-                      <h4 className="font-black text-slate-800 text-xs truncate leading-tight">{food.name}</h4>
-                      <p className="text-[9px] text-slate-400 font-bold uppercase mt-0.5">
-                        {food.calories} kcal • {isHistoryItem ? (food as any).loggedAmount : food.baseAmount}{food.unit}
-                        {isHistoryItem && ` • ${getLocalDateString((food as any).timestamp)}`}
-                      </p>
-                    </div>
-                    <div className="flex items-center space-x-1">
-                      {isPersonal && !isHistoryItem && (
-                        <button onClick={(e) => deleteLocalRecord(e, food.id)} className={`p-1.5 rounded-lg transition-all ${isBeingDeleted ? 'bg-rose-600 text-white animate-pulse' : 'text-slate-200 hover:text-rose-500 hover:bg-rose-50 opacity-0 group-hover:opacity-100'}`}>
-                          {isBeingDeleted ? <AlertTriangle className="w-3.5 h-3.5" /> : <Trash2 className="w-3.5 h-3.5" />}
-                        </button>
-                      )}
-                      {!isBeingDeleted && <div className="p-1.5"><Plus className="w-3.5 h-3.5 text-slate-300 group-hover:text-indigo-600" /></div>}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="bg-white rounded-[2.5rem] p-8 shadow-sm border border-slate-100">
-            <h3 className="text-lg font-black text-slate-800 mb-8 flex items-center uppercase tracking-tight"><Clock className="w-5 h-5 mr-3 text-indigo-500" />Daily Log Sessions</h3>
-            <div className="space-y-10">
-              {MEAL_TYPES.map(meal => (
-                <div key={meal}>
-                  <div className="flex items-center space-x-3 mb-4">
-                    <div className="p-2 bg-slate-100 rounded-lg text-slate-500">{MEAL_ICONS[meal]}</div>
-                    <h4 className="text-xs font-black uppercase tracking-widest text-slate-400">{meal}</h4>
-                    <div className="flex-1 border-t border-slate-100" />
-                    <span className="text-[10px] font-black text-slate-300">{Math.round(groupedLogs[meal].reduce((a, b) => a + (b.calories * (b.loggedAmount / (b.baseAmount || 100))), 0))} kcal</span>
-                  </div>
-                  {groupedLogs[meal].length === 0 ? (
-                    <div className="text-[10px] font-black text-slate-300 uppercase italic ml-12">No activity recorded</div>
-                  ) : (
-                    <div className="space-y-3 ml-12">
-                      {groupedLogs[meal].map(log => {
-                        const ratio = log.loggedAmount / (log.baseAmount || 100);
-                        return (
-                          <div key={(log as PreciseLogEntry).logInstanceId || log.timestamp} className="flex items-center justify-between p-4 bg-white rounded-2xl border border-slate-100 hover:border-indigo-200 hover:shadow-md transition-all group cursor-pointer" onClick={() => startEditing(log as PreciseLogEntry)}>
-                            <div className="flex-1">
-                              <div className="flex items-center"><h4 className="font-black text-slate-800 text-sm">{log.name}</h4><span className="ml-3 text-[9px] font-black text-slate-400">{log.loggedAmount}{log.unit}</span></div>
-                              <p className="text-[10px] text-slate-400 font-bold mt-1 uppercase">
-                                {Math.round(log.calories * ratio)} kcal • 
-                                <span className="text-indigo-500 ml-1">P: {Math.round(log.protein * ratio)}g</span> • 
-                                <span className="text-emerald-500 ml-1">C: {Math.round(log.carbs * ratio)}g</span> • 
-                                <span className="text-amber-500 ml-1">F: {Math.round(log.fats * ratio)}g</span>
-                              </p>
-                            </div>
-                            <div className="text-slate-300 group-hover:text-indigo-600 p-2 opacity-0 group-hover:opacity-100 transition-all"><Edit2 className="w-4 h-4" /></div>
+                {logs.length > 0 && (
+                  <div className="divide-y divide-[#E7E5DE] border-t border-[#E7E5DE]">
+                    {logs.map((log) => {
+                      const ratio = log.loggedAmount / (log.baseAmount || 100);
+                      return (
+                        <button
+                          type="button"
+                          key={(log as PreciseLogEntry).logInstanceId || log.timestamp}
+                          onClick={() => startEditing(log as PreciseLogEntry)}
+                          className="w-full py-1.5 flex items-center justify-between gap-2 text-left hover:bg-[#ECEBE4]/60 px-1 -mx-1 rounded-sm transition-colors"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-medium text-[#171717] truncate">
+                              {log.name}{' '}
+                              <span className="font-mono text-[11px] text-[#78716C]">
+                                ({log.loggedAmount}
+                                {log.unit})
+                              </span>
+                            </p>
+                            <p className="font-mono text-[11px] text-[#78716C]">
+                              P{Math.round(log.protein * ratio)} · C{Math.round(log.carbs * ratio)} · F{Math.round(log.fats * ratio)}
+                            </p>
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
+                          <span className="font-mono text-xs font-semibold text-[#171717] shrink-0">
+                            {Math.round(log.calories * ratio)} kcal
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* PANE 2: SEARCH / AI / QUICK MACROS */}
+      {foodPane === 'grid' && (
+        <div className="space-y-4">
+          {/* Meal Selector Strip */}
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#DCDAD2]">
+            <div className="flex items-center gap-1">
+              <span className="text-xs text-[#57534E] mr-1">寫入餐別：</span>
+              {MEAL_TYPES.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setSelectedMeal(m)}
+                  className={`px-2 py-1 rounded text-xs font-medium transition-colors ${
+                    selectedMeal === m ? 'bg-[#171717] text-[#F5F5F1]' : 'bg-[#ECEBE4] text-[#57534E]'
+                  }`}
+                >
+                  {MEAL_LABELS_ZH[m]}
+                </button>
               ))}
             </div>
+            <button type="button" onClick={openManual} className="text-xs font-semibold underline text-[#171717] shrink-0">
+              自訂食物
+            </button>
           </div>
-        </div>
 
-        <div className="space-y-6 lg:sticky lg:top-8">
-          <div className="bg-indigo-600 rounded-[2.5rem] p-10 text-white shadow-2xl relative overflow-hidden">
-            <Flame className="absolute -right-6 -bottom-6 w-48 h-48 opacity-10 rotate-12" />
-            <div className="relative z-10 space-y-10">
-              <div>
-                <p className="text-[10px] font-black uppercase tracking-widest opacity-60 mb-2">Daily Summary</p>
-                <div className="flex items-baseline space-x-2">
-                  <p className="text-7xl font-black">{Math.round(dayLogs.reduce((a, b) => a + (b.calories * (b.loggedAmount / (b.baseAmount || 100))), 0))}</p>
-                  <p className="text-lg font-medium opacity-50">kcal</p>
-                </div>
-                <p className="text-xs font-black uppercase tracking-widest opacity-40 mt-2">Goal: {activeGoal.calories} kcal</p>
-              </div>
-              <div className="space-y-8">
-                <MacroBar label="Protein" current={dayLogs.reduce((a, b) => a + (b.protein * (b.loggedAmount / (b.baseAmount || 100))), 0)} goal={activeGoal.protein} />
-                <MacroBar label="Carbohydrates" current={dayLogs.reduce((a, b) => a + (b.carbs * (b.loggedAmount / (b.baseAmount || 100))), 0)} goal={activeGoal.carbs} />
-                <MacroBar label="Fats" current={dayLogs.reduce((a, b) => a + (b.fats * (b.loggedAmount / (b.baseAmount || 100))), 0)} goal={activeGoal.fats} />
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-      </div>
-      )}
-
-      {showAddModal && (
-        <div className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center p-3 bg-slate-900/80">
-          <div className="bg-white rounded-[2.5rem] w-full max-w-lg p-6 sm:p-10 shadow-2xl max-h-[92vh] overflow-y-auto custom-scrollbar overflow-x-hidden pb-16">
-            <div className="flex justify-between items-center mb-6">
-              <h2 className="text-2xl font-black text-slate-800 tracking-tight">{labelHint?.found ? 'Confirm label' : labelHint ? 'Confirm estimate' : 'Manual Log'}</h2>
-              <button onClick={() => setShowAddModal(false)} className="p-2.5 hover:bg-slate-100 rounded-full"><X className="w-6 h-6 text-slate-400" /></button>
-            </div>
-            {labelHint && (
-              <div className={`mb-6 rounded-2xl border p-4 text-sm ${labelHint.found ? 'bg-emerald-50 border-emerald-100 text-emerald-900' : 'bg-amber-50 border-amber-100 text-amber-900'}`}>
-                {labelHint.found ? (
-                  <p className="font-black text-xs uppercase tracking-widest">Label found. Check, then log.</p>
-                ) : labelHint.estimated || labelHint.calories > 0 ? (
-                  <p className="font-bold text-sm leading-snug">{labelHint.message || 'AI 估算。確認先入帳。'}</p>
-                ) : (
-                  <p className="font-bold text-sm leading-snug">{labelHint.message || '估算失敗。數字留空，可以自己填。'}</p>
-                )}
-                {labelHint.portionNote && <p className="mt-2 font-bold">{labelHint.portionNote}</p>}
-                {labelHint.sourceUrl && (
-                  <a href={labelHint.sourceUrl} target="_blank" rel="noopener noreferrer" className="mt-2 block font-bold underline break-all">
-                    {labelHint.sourceTitle || labelHint.sourceUrl}
-                  </a>
-                )}
-                {!labelHint.found && (newFood.name || '').trim() && !/^(Food photo|Label photo)$/i.test(newFood.name) && (
-                  <a href={googleNutritionSearchUrl(newFood.name)} target="_blank" rel="noopener noreferrer" className="mt-3 inline-block font-bold underline">
-                    開 Google
-                  </a>
-                )}
-              </div>
-            )}
-            <div className="space-y-8">
-              <div className="space-y-2">
-                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Consumption Date</label>
-                <input 
-                  type="date" 
-                  className="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/10 transition-all" 
-                  value={logDate} 
-                  onChange={e => setLogDate(e.target.value)} 
-                />
-              </div>
-              <InputWrapper label="Food Name" type="text" placeholder="e.g. Scrambled Eggs" value={newFood.name} onChange={(v) => setNewFood({...newFood, name: v})} />
-              
-              <div className="grid grid-cols-2 gap-6">
-                <InputWrapper label="Base Calories" value={newFood.calories} onChange={(v) => setNewFood({...newFood, calories: v})} />
-                <InputWrapper label={`Base Quantity`} value={newFood.baseAmount} onChange={(v) => setNewFood({...newFood, baseAmount: v})} />
-              </div>
-
-              <UnitSelector value={newFood.unit || 'g'} onChange={(v) => setNewFood({...newFood, unit: v})} />
-
-              <div className="pt-6 border-t border-slate-100">
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-4">Macronutrients (Base)</p>
-                <div className="grid grid-cols-3 gap-4">
-                  <InputWrapper label="P (g)" value={newFood.protein} onChange={(v) => setNewFood(withRecalculatedCalories(newFood, { protein: v }))} />
-                  <InputWrapper label="C (g)" value={newFood.carbs} onChange={(v) => setNewFood(withRecalculatedCalories(newFood, { carbs: v }))} />
-                  <InputWrapper label="F (g)" value={newFood.fats} onChange={(v) => setNewFood(withRecalculatedCalories(newFood, { fats: v }))} />
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Assign to Meal</label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {MEAL_TYPES.map(m => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setSelectedMeal(m)}
-                      className={`flex flex-col items-center justify-center p-3 rounded-2xl border transition-all ${selectedMeal === m ? 'bg-indigo-50 border-indigo-500 text-indigo-700 shadow-sm' : 'bg-white border-slate-100 text-slate-400 hover:bg-slate-50'}`}
-                    >
-                      {MEAL_ICONS[m]}
-                      <span className="text-[10px] font-bold mt-1 uppercase">{m}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <button onClick={handleSaveFavorite} disabled={!newFood.name} className="w-full py-5 bg-indigo-600 text-white rounded-[1.5rem] font-black text-lg shadow-xl hover:bg-indigo-700 mt-10 transition-all disabled:opacity-50">Log to {selectedMeal}</button>
-          </div>
-        </div>
-      )}
-
-      {editingLog && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-md animate-in fade-in">
-          <div className="bg-white rounded-[2.5rem] w-full max-w-lg p-10 shadow-2xl max-h-[90vh] overflow-y-auto custom-scrollbar overflow-x-hidden">
-            <div className="flex justify-between items-center mb-10">
-              <h2 className="text-2xl font-black text-slate-800 tracking-tight">Modify Log</h2>
-              <button onClick={() => { setEditingLog(null); setIsDeletingLog(false); }} className="p-2.5 hover:bg-slate-100 rounded-full"><X className="w-6 h-6 text-slate-400" /></button>
-            </div>
-            <div className="space-y-8">
-              <div className="space-y-2">
-                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Consumption Date</label>
-                <input 
-                  type="date" 
-                  className="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl font-black text-sm outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/10 transition-all" 
-                  value={getLocalDateString(editingLog.timestamp)} 
-                  onChange={e => {
-                    const [y, m, d] = e.target.value.split('-').map(Number);
-                    const newDate = new Date(editingLog.timestamp);
-                    newDate.setFullYear(y, m - 1, d);
-                    setEditingLog({...editingLog, timestamp: newDate.getTime()});
-                  }} 
-                />
-              </div>
-              <InputWrapper label="Food Name" type="text" value={editingLog.name} onChange={(v) => setEditingLog({...editingLog, name: v})} />
-              
-              <div className="grid grid-cols-2 gap-6">
-                <div>
-                  <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Logged Amount</label>
-                  <input 
-                    type="number"
-                    className="w-full p-4 bg-white border border-indigo-200 ring-2 ring-indigo-500/10 rounded-2xl focus:ring-2 focus:ring-indigo-500 focus:outline-none font-bold shadow-sm transition-all"
-                    value={editingLog.loggedAmount === 0 ? '' : editingLog.loggedAmount}
-                    onFocus={(e) => e.target.select()}
-                    onChange={(e) => handleEditAmountChange(e.target.value === '' ? 0 : Number(e.target.value))}
-                  />
-                  <p className="text-[8px] font-black text-indigo-400 uppercase mt-2 ml-1">Scales the base nutrition</p>
-                </div>
-                <InputWrapper label="Base Calories" value={editingLog.calories} onChange={(v) => setEditingLog({...editingLog, calories: v})} />
-              </div>
-
-              <UnitSelector value={editingLog.unit || 'g'} onChange={(v) => setEditingLog({...editingLog, unit: v})} />
-
-              <div className="grid grid-cols-3 gap-4 pt-6 border-t border-slate-100">
-                <InputWrapper label="P (g)" value={editingLog.protein} onChange={(v) => setEditingLog(withRecalculatedCalories(editingLog, { protein: v }))} />
-                <InputWrapper label="C (g)" value={editingLog.carbs} onChange={(v) => setEditingLog(withRecalculatedCalories(editingLog, { carbs: v }))} />
-                <InputWrapper label="F (g)" value={editingLog.fats} onChange={(v) => setEditingLog(withRecalculatedCalories(editingLog, { fats: v }))} />
-              </div>
-
-              <div className="space-y-4">
-                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">Reassign Meal Session</label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {MEAL_TYPES.map(m => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setEditingLog({...editingLog, mealType: m})}
-                      className={`flex flex-col items-center justify-center p-3 rounded-2xl border transition-all ${editingLog.mealType === m ? 'bg-indigo-50 border-indigo-500 text-indigo-700 shadow-sm' : 'bg-white border-slate-100 text-slate-400 hover:bg-slate-50'}`}
-                    >
-                      {MEAL_ICONS[m]}
-                      <span className="text-[10px] font-bold mt-1 uppercase">{m}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex gap-4 mt-10">
-              <button 
-                onClick={() => setIsDeletingLog(!isDeletingLog)} 
-                className={`p-5 rounded-[1.5rem] border transition-all ${isDeletingLog ? 'bg-rose-600 border-rose-600 text-white' : 'bg-white border-slate-100 text-slate-300 hover:text-rose-500'}`}
-              >
-                <Trash2 className="w-6 h-6" />
-              </button>
-              <button 
-                onClick={handleSaveToLibraryFromEdit} 
-                className="p-5 bg-white border border-slate-100 rounded-[1.5rem] text-slate-300 hover:text-indigo-600 transition-all"
-                title="Save to Library"
-              >
-                <BookmarkPlus className="w-6 h-6" />
-              </button>
-              {isDeletingLog ? (
-                <button 
-                  onClick={finalizeRemoval} 
-                  className="flex-1 py-5 bg-rose-600 text-white rounded-[1.5rem] font-black text-lg shadow-xl animate-in zoom-in-95"
-                >
-                  Confirm Delete
-                </button>
-              ) : (
-                <button 
-                  onClick={handleUpdateLog} 
-                  className="flex-1 py-5 bg-indigo-600 text-white rounded-[1.5rem] font-black text-lg shadow-xl hover:bg-indigo-700 transition-all flex items-center justify-center space-x-2"
-                >
-                  <Save className="w-5 h-5" />
-                  <span>Save Changes</span>
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {photoOpen && (
-        <div className="fixed inset-0 z-[80] bg-black/40 flex items-end sm:items-center justify-center p-4" onClick={() => !isAiScanning && setPhotoOpen(false)}>
-          <div className="bg-white rounded-[26px] w-full max-w-md p-5 space-y-3" onClick={e => e.stopPropagation()}>
+          {/* 1. AI Text + Photo Direct OpenRouter Block */}
+          <section className="pb-3.5 border-b border-[#DCDAD2] space-y-2.5">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg font-bold">AI 相片估卡路里</h2>
-                {gate.trim() && (
-                  <button type="button" onClick={() => setShowKeyInput(v => !v)} className="text-xs font-semibold text-[#1A3A6B]">
-                    {showKeyInput ? '收起 Key' : '更改 Key'}
-                  </button>
-                )}
-              </div>
-              <button type="button" disabled={isAiScanning} onClick={() => setPhotoOpen(false)} className="p-2 text-[#8E8E93]"><X className="w-5 h-5" /></button>
+              <span className="text-[13px] font-bold">AI 營養估算（文字 / 相片）</span>
+              <button
+                type="button"
+                onClick={() => setShowKeyInput((v) => !v)}
+                className="text-xs font-medium underline text-[#57534E] hover:text-[#171717]"
+              >
+                {showKeyInput ? '收起 Key' : gate.trim() ? '更改 Key' : '設定 OpenRouter Key'}
+              </button>
             </div>
+
             {(!gate.trim() || showKeyInput) && (
               <div className="space-y-1">
                 <input
                   type="password"
                   autoComplete="off"
-                  className="w-full p-3 bg-[#F3F3F5] rounded-xl font-semibold text-sm outline-none"
-                  placeholder="貼入 OpenRouter Key (sk-or-v1-...)"
+                  className="w-full px-2.5 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded font-mono text-xs outline-none focus:border-[#171717]"
+                  placeholder="貼入 OpenRouter API Key (sk-or-v1-...)"
                   value={gate}
-                  onChange={e => { setGate(e.target.value); saveFittrackerGate(e.target.value); }}
+                  onChange={(e) => {
+                    setGate(e.target.value);
+                    saveFittrackerGate(e.target.value);
+                  }}
                 />
-                <p className="text-[11px] text-[#8E8E93] px-1 leading-snug">
-                  免費攞 Key：<a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" className="text-[#1A3A6B] underline font-semibold">openrouter.ai/keys</a> · 免費用戶記得去 <a href="https://openrouter.ai/settings/privacy" target="_blank" rel="noopener noreferrer" className="text-[#1A3A6B] underline font-semibold">settings/privacy</a> 開 Enable free endpoints
+                <p className="text-[11px] text-[#78716C] leading-snug">
+                  免費開 Key：
+                  <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" className="underline text-[#171717]">
+                    openrouter.ai/keys
+                  </a>{' '}
+                  · 免費用戶去{' '}
+                  <a href="https://openrouter.ai/settings/privacy" target="_blank" rel="noopener noreferrer" className="underline text-[#171717]">
+                    settings/privacy
+                  </a>{' '}
+                  開 Enable free endpoints
                 </p>
               </div>
             )}
-            <input className="w-full p-3 bg-[#F3F3F5] rounded-xl font-semibold text-sm outline-none" placeholder="可選補充：半碟、少油、走汁" maxLength={180} disabled={isAiScanning} value={photoNote} onChange={e => { photoNoteRef.current = e.target.value; setPhotoNote(e.target.value); }} />
-            <select className="w-full p-3 bg-[#F3F3F5] rounded-xl font-semibold text-sm outline-none" disabled={isAiScanning} value={selectedMeal} onChange={e => setSelectedMeal(e.target.value as MealType)}>
-              {MEAL_TYPES.map(m => <option key={m} value={m}>{m}</option>)}
-            </select>
-            {isAiScanning && (
-              <div className="flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#EEF2F7] text-[#1A3A6B] text-xs font-bold">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>AI 分析緊張相（約 3–8 秒）…</span>
+
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                className="flex-1 min-w-0 px-2.5 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded text-xs font-medium outline-none focus:border-[#171717]"
+                placeholder="例如：叉燒油雞髀飯走汁去皮 / 維他檸檬茶 250ml"
+                value={aiFoodQuery}
+                onChange={(e) => setAiFoodQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleAiTextEstimate();
+                }}
+              />
+              <button
+                type="button"
+                onClick={handleAiTextEstimate}
+                disabled={isAiTextLoading || !aiFoodQuery.trim()}
+                className="px-3 py-1.5 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold disabled:opacity-40 flex items-center gap-1 shrink-0"
+              >
+                {isAiTextLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>AI 估算</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => aiFoodQuery.trim() && window.open(googleNutritionSearchUrl(aiFoodQuery.trim()), '_blank', 'noopener,noreferrer')}
+                disabled={!aiFoodQuery.trim()}
+                className="px-2.5 py-1.5 border border-[#CFCBC0] bg-[#ECEBE4] rounded text-xs font-medium disabled:opacity-40 shrink-0"
+              >
+                Google
+              </button>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-1.5">
+              <input
+                type="text"
+                className="flex-1 px-2.5 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded text-xs outline-none focus:border-[#171717]"
+                placeholder="影相補充（選填）：半碟飯、少油、走汁"
+                maxLength={180}
+                value={photoNote}
+                disabled={isAiScanning}
+                onChange={(e) => {
+                  photoNoteRef.current = e.target.value;
+                  setPhotoNote(e.target.value);
+                }}
+              />
+              <div className="grid grid-cols-3 gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!gate.trim()) {
+                      setShowKeyInput(true);
+                      return;
+                    }
+                    scanModeRef.current = 'dish';
+                    setScanMode('dish');
+                    libraryInputRef.current?.click();
+                  }}
+                  disabled={isAiScanning || !gate.trim()}
+                  className="px-2.5 py-1.5 border border-[#CFCBC0] bg-[#ECEBE4] rounded text-xs font-medium disabled:opacity-40"
+                >
+                  相簿
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!gate.trim()) {
+                      setShowKeyInput(true);
+                      return;
+                    }
+                    scanModeRef.current = 'label';
+                    setScanMode('label');
+                    scanInputRef.current?.click();
+                  }}
+                  disabled={isAiScanning || !gate.trim()}
+                  className="px-2.5 py-1.5 border border-[#CFCBC0] bg-[#ECEBE4] rounded text-xs font-medium disabled:opacity-40"
+                >
+                  標籤
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!gate.trim()) {
+                      setShowKeyInput(true);
+                      return;
+                    }
+                    scanModeRef.current = 'dish';
+                    setScanMode('dish');
+                    scanInputRef.current?.click();
+                  }}
+                  disabled={isAiScanning || !gate.trim()}
+                  className="px-2.5 py-1.5 bg-[#171717] text-[#F5F5F1] rounded text-xs font-medium disabled:opacity-40"
+                >
+                  {isAiScanning ? '分析中...' : '影食物'}
+                </button>
+              </div>
+            </div>
+
+            {labelHint && !showAddModal && !labelHint.found && (
+              <p className="text-xs text-[#9F2F2D] font-medium">{labelHint.message}</p>
+            )}
+          </section>
+
+          {/* 2. Quick Add Macros (1 compact block) */}
+          <section className="pb-3.5 border-b border-[#DCDAD2] space-y-2">
+            <div className="flex items-baseline justify-between">
+              <span className="text-[13px] font-bold">快速直接入克數（P / C / F）</span>
+              <span className="font-mono text-xs text-[#57534E]">
+                = {caloriesFromMacros(quickMacros.protein, quickMacros.carbs, quickMacros.fats)} kcal
+              </span>
+            </div>
+            <div className="grid grid-cols-12 gap-1.5 items-center">
+              <input
+                type="text"
+                className="col-span-4 px-2 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded text-xs outline-none focus:border-[#171717]"
+                placeholder="名稱"
+                value={quickMacros.name}
+                onChange={(e) => setQuickMacros({ ...quickMacros, name: e.target.value })}
+              />
+              <input
+                type="number"
+                className="col-span-2 px-2 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded font-mono text-xs text-center outline-none focus:border-[#171717]"
+                placeholder="P"
+                value={quickMacros.protein || ''}
+                onFocus={(e) => e.target.select()}
+                onChange={(e) => setQuickMacros({ ...quickMacros, protein: Number(e.target.value) || 0 })}
+              />
+              <input
+                type="number"
+                className="col-span-2 px-2 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded font-mono text-xs text-center outline-none focus:border-[#171717]"
+                placeholder="C"
+                value={quickMacros.carbs || ''}
+                onFocus={(e) => e.target.select()}
+                onChange={(e) => setQuickMacros({ ...quickMacros, carbs: Number(e.target.value) || 0 })}
+              />
+              <input
+                type="number"
+                className="col-span-2 px-2 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded font-mono text-xs text-center outline-none focus:border-[#171717]"
+                placeholder="F"
+                value={quickMacros.fats || ''}
+                onFocus={(e) => e.target.select()}
+                onChange={(e) => setQuickMacros({ ...quickMacros, fats: Number(e.target.value) || 0 })}
+              />
+              <button
+                type="button"
+                onClick={handleQuickMacroLog}
+                className="col-span-2 py-1.5 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold"
+              >
+                加入
+              </button>
+            </div>
+          </section>
+
+          {/* 3. Inline Selected Food Preview Bar (replaces oversized 500px card) */}
+          {selectedPreviewFood && adjustedPreviewNutrition && (
+            <section className="p-3 bg-[#ECEBE4] border border-[#171717] rounded space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-xs text-[#57534E]">{selectedPreviewFood.category || '食物庫'}</p>
+                  <h3 className="text-sm font-bold text-[#171717]">{selectedPreviewFood.name}</h3>
+                </div>
+                <button onClick={() => setSelectedPreviewFood(null)} className="text-[#57534E] hover:text-[#171717]">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] text-[#57534E] mb-0.5">份量（{selectedPreviewFood.unit}）</label>
+                  <input
+                    type="number"
+                    className="w-full px-2.5 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded font-mono text-sm font-bold outline-none focus:border-[#171717]"
+                    value={logAmount === 0 ? '' : logAmount}
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) => setLogAmount(e.target.value === '' ? 0 : Number(e.target.value))}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-[#57534E] mb-0.5">餐別</label>
+                  <select
+                    className="w-full px-2.5 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded text-xs font-semibold outline-none focus:border-[#171717]"
+                    value={selectedMeal}
+                    onChange={(e) => setSelectedMeal(e.target.value as MealType)}
+                  >
+                    {MEAL_TYPES.map((m) => (
+                      <option key={m} value={m}>
+                        {MEAL_LABELS_ZH[m]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="flex items-center justify-between pt-1 border-t border-[#CFCBC0]">
+                <span className="font-mono text-xs">
+                  <b>{adjustedPreviewNutrition.calories} kcal</b> · P{adjustedPreviewNutrition.protein}g · C{adjustedPreviewNutrition.carbs}g · F
+                  {adjustedPreviewNutrition.fats}g
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleLogFood(selectedPreviewFood, logAmount, selectedMeal, logDate);
+                    setSelectedPreviewFood(null);
+                    setFoodPane('day');
+                  }}
+                  className="px-3 py-1.5 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold"
+                >
+                  寫入{MEAL_LABELS_ZH[selectedMeal]}
+                </button>
+              </div>
+            </section>
+          )}
+
+          {/* 4. Food Database & History Divided Ledger */}
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center border border-[#CFCBC0] rounded p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setSearchSource('Database')}
+                  className={`px-2.5 py-0.5 rounded-sm font-medium ${
+                    searchSource === 'Database' ? 'bg-[#171717] text-[#F5F5F1]' : 'text-[#57534E]'
+                  }`}
+                >
+                  內置食物庫
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSearchSource('History')}
+                  className={`px-2.5 py-0.5 rounded-sm font-medium ${
+                    searchSource === 'History' ? 'bg-[#171717] text-[#F5F5F1]' : 'text-[#57534E]'
+                  }`}
+                >
+                  最近食過
+                </button>
+              </div>
+
+              {searchSource === 'Database' && (
+                <select
+                  className="px-2 py-1 bg-[#FAF9F6] border border-[#CFCBC0] rounded text-xs outline-none"
+                  value={selectedCategory}
+                  onChange={(e) => setSelectedCategory(e.target.value)}
+                >
+                  <option value="All">全部分類</option>
+                  <option value="Main">主食 / 飯麵</option>
+                  <option value="Protein">肉類 / 蛋白質</option>
+                  <option value="Vegetables">蔬菜</option>
+                  <option value="Grains">五穀 / 麵包</option>
+                  <option value="Snacks">小食</option>
+                  <option value="Drinks">飲品</option>
+                  <option value="Soups">湯水</option>
+                  <option value="Dairy">奶類</option>
+                  <option value="Fats">油脂</option>
+                </select>
+              )}
+            </div>
+
+            <div className="relative">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#78716C] w-3.5 h-3.5" />
+              <input
+                type="text"
+                placeholder={searchSource === 'Database' ? '搜尋 譚仔、麥當勞、茶記、雞胸...' : '搜尋過往飲食紀錄...'}
+                className="w-full pl-8 pr-3 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded text-xs outline-none focus:border-[#171717]"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+              />
+            </div>
+
+            <div className="divide-y divide-[#DCDAD2] border-t border-b border-[#DCDAD2] max-h-[380px] overflow-y-auto custom-scrollbar">
+              {combinedLibrary.length === 0 ? (
+                <p className="py-8 text-center text-xs text-[#78716C]">搵唔到相符食物，可用上方 AI 估算或自訂輸入。</p>
+              ) : (
+                combinedLibrary.map((food) => {
+                  const isPersonal = favorites.some((f) => f.id === food.id);
+                  const isBeingDeleted = deletingLibraryId === food.id;
+                  const isHistoryItem = 'loggedAmount' in food;
+                  return (
+                    <div
+                      key={food.id + (isHistoryItem ? (food as any).timestamp : '')}
+                      onClick={() => handleSelectFood(food)}
+                      className={`py-2 px-1 flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                        isBeingDeleted ? 'bg-[#FDEBEC]' : 'hover:bg-[#ECEBE4]/70'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-[#171717] truncate">{food.name}</p>
+                        <p className="font-mono text-[11px] text-[#78716C]">
+                          P{food.protein} C{food.carbs} F{food.fats} · {isHistoryItem ? (food as any).loggedAmount : food.baseAmount}
+                          {food.unit}
+                          {isHistoryItem && ` · ${getLocalDateString((food as any).timestamp)}`}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono text-xs font-semibold">{food.calories} kcal</span>
+                        {isPersonal && !isHistoryItem && (
+                          <button
+                            type="button"
+                            onClick={(e) => deleteLocalRecord(e, food.id)}
+                            className={`p-1 rounded ${isBeingDeleted ? 'bg-[#9F2F2D] text-white' : 'text-[#78716C] hover:text-[#9F2F2D]'}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <Plus className="w-3.5 h-3.5 text-[#171717]" />
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* Compact Manual / Confirm AI Modal */}
+      {showAddModal && (
+        <div className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center p-3 bg-[#171717]/50">
+          <div className="bg-[#F5F5F1] border border-[#171717] rounded-md w-full max-w-md p-4 max-h-[90dvh] overflow-y-auto custom-scrollbar space-y-3.5">
+            <div className="flex justify-between items-center pb-2 border-b border-[#171717]">
+              <h2 className="text-sm font-bold">
+                {labelHint?.found ? '確認營養標籤' : labelHint ? '確認 AI 估算' : '手動新增食物'}
+              </h2>
+              <button onClick={() => setShowAddModal(false)} className="text-[#57534E] hover:text-[#171717]">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {labelHint && (
+              <div
+                className={`p-2.5 rounded border text-xs space-y-1 ${
+                  labelHint.found
+                    ? 'bg-[#EDF3EC] border-[#B8D4BC] text-[#2E5A36]'
+                    : 'bg-[#ECEBE4] border-[#CFCBC0] text-[#171717]'
+                }`}
+              >
+                <p className="font-semibold">{labelHint.message || '確認數字後寫入日誌。'}</p>
+                {labelHint.portionNote && <p className="text-[#57534E]">{labelHint.portionNote}</p>}
+                {labelHint.sourceUrl && (
+                  <a href={labelHint.sourceUrl} target="_blank" rel="noopener noreferrer" className="block underline break-all">
+                    {labelHint.sourceTitle || labelHint.sourceUrl}
+                  </a>
+                )}
+                {!labelHint.found && (newFood.name || '').trim() && !/^(Food photo|Label photo)$/i.test(newFood.name || '') && (
+                  <a
+                    href={googleNutritionSearchUrl(newFood.name || '')}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-block underline font-semibold pt-0.5"
+                  >
+                    喺 Google 搜尋核對
+                  </a>
+                )}
               </div>
             )}
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs text-[#57534E] mb-1">日期</label>
+                <input
+                  type="date"
+                  className="w-full px-2.5 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded font-mono text-sm outline-none focus:border-[#171717]"
+                  value={logDate}
+                  onChange={(e) => setLogDate(e.target.value)}
+                />
+              </div>
+
+              <InputWrapper
+                label="食物名稱"
+                type="text"
+                placeholder="例如：滑蛋蝦仁飯"
+                value={newFood.name}
+                onChange={(v) => setNewFood({ ...newFood, name: v })}
+              />
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <InputWrapper label="熱量 (kcal)" value={newFood.calories} onChange={(v) => setNewFood({ ...newFood, calories: v })} />
+                <InputWrapper label="基準份量" value={newFood.baseAmount} onChange={(v) => setNewFood({ ...newFood, baseAmount: v })} />
+              </div>
+
+              <UnitSelector value={newFood.unit || 'g'} onChange={(v) => setNewFood({ ...newFood, unit: v })} />
+
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#DCDAD2]">
+                <InputWrapper label="蛋白 P (g)" value={newFood.protein} onChange={(v) => setNewFood(withRecalculatedCalories(newFood, { protein: v }))} />
+                <InputWrapper label="碳水 C (g)" value={newFood.carbs} onChange={(v) => setNewFood(withRecalculatedCalories(newFood, { carbs: v }))} />
+                <InputWrapper label="脂肪 F (g)" value={newFood.fats} onChange={(v) => setNewFood(withRecalculatedCalories(newFood, { fats: v }))} />
+              </div>
+
+              <div>
+                <label className="block text-xs text-[#57534E] mb-1">餐別</label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {MEAL_TYPES.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setSelectedMeal(m)}
+                      className={`py-1.5 rounded text-xs font-medium border ${
+                        selectedMeal === m ? 'bg-[#171717] border-[#171717] text-[#F5F5F1]' : 'bg-[#FAF9F6] border-[#CFCBC0] text-[#57534E]'
+                      }`}
+                    >
+                      {MEAL_LABELS_ZH[m]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSaveFavorite}
+              disabled={!newFood.name}
+              className="w-full py-2.5 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold disabled:opacity-40 active:scale-[0.98]"
+            >
+              寫入{MEAL_LABELS_ZH[selectedMeal]}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Compact Modify Log Modal */}
+      {editingLog && (
+        <div className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center p-3 bg-[#171717]/50">
+          <div className="bg-[#F5F5F1] border border-[#171717] rounded-md w-full max-w-md p-4 max-h-[90dvh] overflow-y-auto custom-scrollbar space-y-3.5">
+            <div className="flex justify-between items-center pb-2 border-b border-[#171717]">
+              <h2 className="text-sm font-bold">修改飲食紀錄</h2>
+              <button
+                onClick={() => {
+                  setEditingLog(null);
+                  setIsDeletingLog(false);
+                }}
+                className="text-[#57534E] hover:text-[#171717]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs text-[#57534E] mb-1">日期</label>
+                <input
+                  type="date"
+                  className="w-full px-2.5 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded font-mono text-sm outline-none focus:border-[#171717]"
+                  value={getLocalDateString(editingLog.timestamp)}
+                  onChange={(e) => {
+                    const [y, m, d] = e.target.value.split('-').map(Number);
+                    const newDate = new Date(editingLog.timestamp);
+                    newDate.setFullYear(y, m - 1, d);
+                    setEditingLog({ ...editingLog, timestamp: newDate.getTime() });
+                  }}
+                />
+              </div>
+
+              <InputWrapper label="食物名稱" type="text" value={editingLog.name} onChange={(v) => setEditingLog({ ...editingLog, name: v })} />
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs text-[#57534E] mb-1">食用份量（按比例換算）</label>
+                  <input
+                    type="number"
+                    className="w-full px-2.5 py-1.5 bg-[#FAF9F6] border border-[#171717] rounded font-mono text-sm font-bold outline-none"
+                    value={editingLog.loggedAmount === 0 ? '' : editingLog.loggedAmount}
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) => handleEditAmountChange(e.target.value === '' ? 0 : Number(e.target.value))}
+                  />
+                </div>
+                <InputWrapper label="基準熱量 (kcal)" value={editingLog.calories} onChange={(v) => setEditingLog({ ...editingLog, calories: v })} />
+              </div>
+
+              <UnitSelector value={editingLog.unit || 'g'} onChange={(v) => setEditingLog({ ...editingLog, unit: v })} />
+
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#DCDAD2]">
+                <InputWrapper label="蛋白 P (g)" value={editingLog.protein} onChange={(v) => setEditingLog(withRecalculatedCalories(editingLog, { protein: v }))} />
+                <InputWrapper label="碳水 C (g)" value={editingLog.carbs} onChange={(v) => setEditingLog(withRecalculatedCalories(editingLog, { carbs: v }))} />
+                <InputWrapper label="脂肪 F (g)" value={editingLog.fats} onChange={(v) => setEditingLog(withRecalculatedCalories(editingLog, { fats: v }))} />
+              </div>
+
+              <div>
+                <label className="block text-xs text-[#57534E] mb-1">餐別</label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {MEAL_TYPES.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setEditingLog({ ...editingLog, mealType: m })}
+                      className={`py-1.5 rounded text-xs font-medium border ${
+                        editingLog.mealType === m ? 'bg-[#171717] border-[#171717] text-[#F5F5F1]' : 'bg-[#FAF9F6] border-[#CFCBC0] text-[#57534E]'
+                      }`}
+                    >
+                      {MEAL_LABELS_ZH[m]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 pt-2 border-t border-[#DCDAD2]">
+              <button
+                type="button"
+                onClick={() => setIsDeletingLog(!isDeletingLog)}
+                className={`px-3 py-2 rounded border text-xs font-semibold ${
+                  isDeletingLog ? 'bg-[#9F2F2D] border-[#9F2F2D] text-white' : 'border-[#CFCBC0] text-[#57534E] hover:text-[#9F2F2D]'
+                }`}
+              >
+                刪除
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveToLibraryFromEdit}
+                className="px-3 py-2 rounded border border-[#CFCBC0] text-xs font-medium text-[#171717] hover:bg-[#ECEBE4]"
+                title="加入常用收藏"
+              >
+                收藏
+              </button>
+              {isDeletingLog ? (
+                <button
+                  type="button"
+                  onClick={finalizeRemoval}
+                  className="flex-1 py-2 bg-[#9F2F2D] text-white rounded text-xs font-semibold"
+                >
+                  確認刪除此筆
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleUpdateLog}
+                  className="flex-1 py-2 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold"
+                >
+                  儲存修改
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Compact AI Photo Bottom Sheet */}
+      {photoOpen && (
+        <div
+          className="fixed inset-0 z-[150] bg-[#171717]/50 flex items-end sm:items-center justify-center p-3"
+          onClick={() => !isAiScanning && setPhotoOpen(false)}
+        >
+          <div
+            className="bg-[#F5F5F1] border border-[#171717] rounded-md w-full max-w-sm p-4 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-[#171717]">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-bold">AI 相片估算</h2>
+                {gate.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setShowKeyInput((v) => !v)}
+                    className="text-xs underline text-[#57534E]"
+                  >
+                    {showKeyInput ? '收起 Key' : '更改 Key'}
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={isAiScanning}
+                onClick={() => setPhotoOpen(false)}
+                className="text-[#57534E] hover:text-[#171717]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {(!gate.trim() || showKeyInput) && (
+              <div className="space-y-1">
+                <input
+                  type="password"
+                  autoComplete="off"
+                  className="w-full px-2.5 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded font-mono text-xs outline-none focus:border-[#171717]"
+                  placeholder="貼入 OpenRouter Key (sk-or-v1-...)"
+                  value={gate}
+                  onChange={(e) => {
+                    setGate(e.target.value);
+                    saveFittrackerGate(e.target.value);
+                  }}
+                />
+                <p className="text-[11px] text-[#78716C] leading-snug">
+                  免費攞 Key：
+                  <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" className="underline text-[#171717]">
+                    openrouter.ai/keys
+                  </a>{' '}
+                  · 免費用戶去{' '}
+                  <a href="https://openrouter.ai/settings/privacy" target="_blank" rel="noopener noreferrer" className="underline text-[#171717]">
+                    settings/privacy
+                  </a>{' '}
+                  開 Enable free endpoints
+                </p>
+              </div>
+            )}
+
+            <input
+              type="text"
+              className="w-full px-2.5 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded text-xs outline-none focus:border-[#171717]"
+              placeholder="補充說明（選填）：半碟飯、少油、走汁"
+              maxLength={180}
+              disabled={isAiScanning}
+              value={photoNote}
+              onChange={(e) => {
+                photoNoteRef.current = e.target.value;
+                setPhotoNote(e.target.value);
+              }}
+            />
+
+            <select
+              className="w-full px-2.5 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded text-xs font-semibold outline-none"
+              disabled={isAiScanning}
+              value={selectedMeal}
+              onChange={(e) => setSelectedMeal(e.target.value as MealType)}
+            >
+              {MEAL_TYPES.map((m) => (
+                <option key={m} value={m}>
+                  寫入：{MEAL_LABELS_ZH[m]}
+                </option>
+              ))}
+            </select>
+
+            {isAiScanning && (
+              <div className="flex items-center justify-center gap-2 py-2 rounded bg-[#ECEBE4] border border-[#CFCBC0] text-xs font-semibold">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>AI 分析相片中（約 3-8 秒）...</span>
+              </div>
+            )}
+
             <div className="grid grid-cols-3 gap-2">
-              <button type="button" disabled={!gate.trim() || isAiScanning} onClick={() => { scanModeRef.current = 'dish'; setScanMode('dish'); libraryInputRef.current?.click(); }} className="py-3 rounded-xl bg-[#F3F3F5] text-xs font-semibold disabled:opacity-40">相簿</button>
-              <button type="button" disabled={!gate.trim() || isAiScanning} onClick={() => { scanModeRef.current = 'label'; setScanMode('label'); scanInputRef.current?.click(); }} className="py-3 rounded-xl bg-[#F3F3F5] text-xs font-semibold disabled:opacity-40">標籤</button>
-              <button type="button" disabled={!gate.trim() || isAiScanning} onClick={() => { scanModeRef.current = 'dish'; setScanMode('dish'); scanInputRef.current?.click(); }} className="py-3 rounded-xl bg-[#1A3A6B] text-white text-xs font-semibold disabled:opacity-40">影食物</button>
+              <button
+                type="button"
+                disabled={!gate.trim() || isAiScanning}
+                onClick={() => {
+                  scanModeRef.current = 'dish';
+                  setScanMode('dish');
+                  libraryInputRef.current?.click();
+                }}
+                className="py-2 rounded border border-[#CFCBC0] bg-[#ECEBE4] text-xs font-semibold disabled:opacity-40"
+              >
+                相簿揀相
+              </button>
+              <button
+                type="button"
+                disabled={!gate.trim() || isAiScanning}
+                onClick={() => {
+                  scanModeRef.current = 'label';
+                  setScanMode('label');
+                  scanInputRef.current?.click();
+                }}
+                className="py-2 rounded border border-[#CFCBC0] bg-[#ECEBE4] text-xs font-semibold disabled:opacity-40"
+              >
+                影營養標籤
+              </button>
+              <button
+                type="button"
+                disabled={!gate.trim() || isAiScanning}
+                onClick={() => {
+                  scanModeRef.current = 'dish';
+                  setScanMode('dish');
+                  scanInputRef.current?.click();
+                }}
+                className="py-2 rounded bg-[#171717] text-[#F5F5F1] text-xs font-semibold disabled:opacity-40"
+              >
+                影食物
+              </button>
             </div>
           </div>
         </div>

@@ -620,90 +620,89 @@ const App: React.FC = () => {
 
   if (!isDataLoaded) {
     return (
-      <div className="min-h-screen bg-[#F3F2F7] flex flex-col items-center justify-center space-y-4">
-        <div className="p-4 bg-white rounded-3xl shadow-xl border border-slate-100 flex flex-col items-center space-y-4">
-          <Loader2 className="w-10 h-10 text-indigo-600 animate-spin" />
-          <p className="text-xs font-semibold text-slate-400">Loading</p>
+      <div className="min-h-[100dvh] bg-[#F5F5F1] flex items-center justify-center">
+        <div className="flex items-center gap-2 font-mono text-xs text-[#57534E]">
+          <Loader2 className="w-4 h-4 text-[#171717] animate-spin" />
+          <span>LOADING LOGBOOK...</span>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F3F2F7] text-[#1C1C1E]" 
-         style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 108px)' }}>
+    <div
+      className="min-h-[100dvh] flex flex-col bg-[#F5F5F1] text-[#171717]"
+      style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 60px)' }}
+    >
       <input type="file" className="hidden" ref={masterImportRef} accept=".json,application/json" onChange={handleImportAll} />
 
-      {/* Desktop Sidebar */}
-      <aside className="hidden md:flex flex-col fixed left-0 top-0 bottom-0 w-64 bg-white border-r border-slate-200 z-50">
-        <div className="p-6 flex items-center space-x-2 text-indigo-600">
-          <TrendingUp className="w-8 h-8" />
-          <span className="text-xl font-bold tracking-tight text-[#1A3A6B] lowercase">fit</span>
+      {/* Desktop Left Ledger Rail */}
+      <aside className="hidden md:flex flex-col fixed left-0 top-0 bottom-0 w-52 bg-[#F5F5F1] border-r border-[#DCDAD2] z-50">
+        <div className="px-5 h-12 flex items-center justify-between border-b border-[#171717]">
+          <span className="font-bold text-sm tracking-tight text-[#171717]">FitTracker</span>
+          <span className="font-mono text-[11px] text-[#78716C]">v1.7</span>
         </div>
-        <nav className="flex-1 px-4 space-y-2 mt-4">
-          <NavItem isActive={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')} icon={<LayoutDashboard className="w-5 h-5" />} label="Home" />
-          <NavItem isActive={activeTab === 'nutrition'} onClick={() => setActiveTab('nutrition')} icon={<Utensils className="w-5 h-5" />} label="Food" />
-          <NavItem isActive={activeTab === 'workouts'} onClick={() => setActiveTab('workouts')} icon={<Dumbbell className="w-5 h-5" />} label="Train" />
-          <NavItem isActive={activeTab === 'profile'} onClick={() => setActiveTab('profile')} icon={<User className="w-5 h-5" />} label="Setup" />
+        <nav className="flex-1 px-3 py-4 space-y-1">
+          <NavItem index="01" isActive={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')} label="總覽" />
+          <NavItem index="02" isActive={activeTab === 'nutrition'} onClick={() => setActiveTab('nutrition')} label="飲食" />
+          <NavItem index="03" isActive={activeTab === 'workouts'} onClick={() => setActiveTab('workouts')} label="訓練" />
+          <NavItem index="04" isActive={activeTab === 'profile'} onClick={() => setActiveTab('profile')} label="設定" />
         </nav>
-        <div className="p-4 border-t border-slate-100">
-           <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest text-center mb-2">Performance Tracking</p>
+        <div className="px-5 py-3 border-t border-[#DCDAD2] font-mono text-[11px] text-[#78716C]">
+          CHUN Q · LOGBOOK
         </div>
       </aside>
 
-      {/* Global iPhone-optimized Header */}
-      <header className="hidden md:block fixed top-0 left-0 right-0 md:left-64 z-50 bg-white/80 backdrop-blur-md border-b border-slate-200"
-              style={{ paddingTop: 'env(safe-area-inset-top)' }}>
-        <div className="flex items-center justify-between px-4 h-16 md:px-8">
-          <div className="flex items-center space-x-2 text-indigo-600 md:hidden">
-            <TrendingUp className="w-6 h-6" />
-            <span className="text-lg font-bold text-[#1A3A6B] lowercase tracking-tight">fit</span>
-          </div>
-          
-          <div className="hidden md:block" /> {/* Spacer for desktop center if needed */}
+      {/* Desktop Slim Top Bar */}
+      <header
+        className="hidden md:block fixed top-0 left-0 right-0 md:left-52 z-40 bg-[#F5F5F1]/95 backdrop-blur-sm border-b border-[#DCDAD2]"
+        style={{ paddingTop: 'env(safe-area-inset-top)' }}
+      >
+        <div className="flex items-center justify-between px-6 h-12 max-w-4xl mx-auto">
+          <span className="font-mono text-xs text-[#57534E]">
+            {selectedDate}
+          </span>
 
-          <div className="flex items-center bg-slate-100/50 p-1 rounded-2xl border border-slate-200/50">
+          <div className="flex items-center gap-3 font-mono text-xs">
             {isAutoSaving ? (
-              <div className="flex items-center space-x-2 px-3 py-1.5 md:px-4 md:py-2">
-                <Loader2 className="w-3 h-3 text-indigo-400 animate-spin" />
-                <span className="text-[8px] font-black uppercase tracking-widest text-slate-400">Saving</span>
-              </div>
+              <span className="flex items-center gap-1.5 text-[#78716C]">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                <span>儲存中</span>
+              </span>
             ) : (
-              <div className="flex items-center space-x-2 px-3 py-1.5 md:px-4 md:py-2">
-                <Check className="w-3 h-3 text-emerald-500" />
-                <span className="text-[8px] font-black uppercase tracking-widest text-emerald-500">Synced</span>
-              </div>
+              <span className="flex items-center gap-1 text-[#2E5A36]">
+                <Check className="w-3.5 h-3.5" />
+                <span>已儲存</span>
+              </span>
             )}
-            <div className="w-px h-4 bg-slate-300 mx-1" />
-            <button 
+            <span className="text-[#DCDAD2]">|</span>
+            <button
+              type="button"
               onClick={() => masterImportRef.current?.click()}
-              className="flex items-center space-x-2 px-3 py-1.5 md:px-4 md:py-2 hover:bg-white rounded-xl transition-all group"
+              className="text-[#57534E] hover:text-[#171717] transition-colors"
             >
-              <UploadCloud className="w-4 h-4 text-slate-400 group-hover:text-indigo-600" />
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">Load</span>
+              載入 JSON
             </button>
-            <div className="w-px h-4 bg-slate-300 mx-1" />
-            <button 
+            <button
+              type="button"
               onClick={() => setShowSaveModal(true)}
-              className={`flex items-center space-x-2 px-3 py-1.5 md:px-4 md:py-2 rounded-xl transition-all group relative ${hasUnsavedChanges ? 'bg-indigo-600 text-white shadow-md' : 'hover:bg-white text-slate-400'}`}
+              className="px-2.5 py-1 rounded bg-[#171717] text-[#F5F5F1] font-medium hover:bg-[#2E2E2B] active:scale-[0.98] transition-all"
             >
-              <Save className={`w-4 h-4 ${hasUnsavedChanges ? 'text-white' : 'text-slate-400'}`} />
-              <span className={`text-[10px] font-black uppercase tracking-widest ${hasUnsavedChanges ? 'text-white' : 'text-slate-500'}`}>Commit</span>
-              {hasUnsavedChanges && <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-rose-500 rounded-full border-2 border-white animate-pulse" />}
+              備份
             </button>
           </div>
         </div>
       </header>
 
       {/* Content Area */}
-      <main className="app-main flex-1 md:pl-64" style={{ paddingTop: 'calc(env(safe-area-inset-top) + 4.5rem)' }}>
-        <div className="max-w-6xl mx-auto px-4 md:px-8 pb-12">
+      <main className="app-main flex-1 md:pl-52" style={{ paddingTop: 'calc(env(safe-area-inset-top) + 3.5rem)' }}>
+        <div className="max-w-4xl mx-auto px-3.5 md:px-8 pb-6">
           {cloudUpdateAvailable && (
-            <div className="mb-4 bg-[#1A3A6B] text-white rounded-2xl px-4 py-3 shadow-md flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold">
-                <Cloud className="w-4 h-4 shrink-0" />
+            <div className="mb-3 border border-[#171717] bg-[#ECEBE4] rounded px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-medium text-[#171717]">
+                <Cloud className="w-3.5 h-3.5 shrink-0" />
                 <span>
-                  雲端有更新備份（{cloudUpdateAvailable.device} · {cloudUpdateAvailable.counts.foodLogs} 餐飲 · {cloudUpdateAvailable.counts.workouts} 訓練）
+                  雲端有新版本（{cloudUpdateAvailable.device} · {cloudUpdateAvailable.counts.foodLogs} 餐飲 · {cloudUpdateAvailable.counts.workouts} 訓練）
                 </span>
               </div>
               <div className="flex items-center gap-2">
@@ -711,17 +710,17 @@ const App: React.FC = () => {
                   type="button"
                   onClick={() => handleCloudPull('replace', false)}
                   disabled={cloudSyncState === 'pulling'}
-                  className="px-3 py-1.5 rounded-xl bg-white text-[#1A3A6B] text-xs font-bold"
+                  className="px-2.5 py-1 rounded bg-[#171717] text-[#F5F5F1] text-xs font-medium active:scale-[0.98]"
                 >
-                  {cloudSyncState === 'pulling' ? '同步中…' : '立即同步'}
+                  {cloudSyncState === 'pulling' ? '同步中...' : '立即同步'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setCloudUpdateAvailable(null)}
-                  className="p-1 text-white/70 hover:text-white"
+                  className="p-1 text-[#57534E] hover:text-[#171717]"
                   aria-label="Dismiss"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
@@ -730,57 +729,64 @@ const App: React.FC = () => {
         </div>
       </main>
 
-      {/* iPhone-optimized Bottom Nav */}
-      <nav className="md:hidden fixed left-4 right-4 z-50 pointer-events-none"
-           style={{ bottom: 'calc(env(safe-area-inset-bottom) + 10px)', height: 68 }}>
-        <div className="pointer-events-auto h-[68px] bg-white rounded-[34px] shadow-pill flex justify-around items-center px-1.5">
-          <MobileNavItem isActive={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')} icon={<LayoutDashboard className="w-5 h-5" />} label="Home" />
-          <MobileNavItem isActive={activeTab === 'nutrition'} onClick={() => setActiveTab('nutrition')} icon={<Utensils className="w-5 h-5" />} label="Food" />
-          <MobileNavItem isActive={activeTab === 'workouts'} onClick={() => setActiveTab('workouts')} icon={<Dumbbell className="w-5 h-5" />} label="Train" />
-          <MobileNavItem isActive={activeTab === 'profile'} onClick={() => setActiveTab('profile')} icon={<Settings className="w-5 h-5" />} label="Setup" />
+      {/* Mobile Flush Bottom Hairline Bar (reclaims 60px+ of vertical screen space) */}
+      <nav
+        className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#F5F5F1]/95 backdrop-blur-sm border-t border-[#171717]"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
+        <div className="grid grid-cols-4 h-12">
+          <MobileNavItem isActive={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')} icon={<LayoutDashboard className="w-4 h-4" strokeWidth={1.8} />} label="總覽" />
+          <MobileNavItem isActive={activeTab === 'nutrition'} onClick={() => setActiveTab('nutrition')} icon={<Utensils className="w-4 h-4" strokeWidth={1.8} />} label="飲食" />
+          <MobileNavItem isActive={activeTab === 'workouts'} onClick={() => setActiveTab('workouts')} icon={<Dumbbell className="w-4 h-4" strokeWidth={1.8} />} label="訓練" />
+          <MobileNavItem isActive={activeTab === 'profile'} onClick={() => setActiveTab('profile')} icon={<Settings className="w-4 h-4" strokeWidth={1.8} />} label="設定" />
         </div>
       </nav>
 
       {/* Modals */}
       {pendingImportData && (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-md animate-in fade-in">
-          <div className="bg-white rounded-[2.5rem] w-full max-w-md p-8 md:p-10 shadow-2xl">
-            <h2 className="text-2xl font-black text-slate-800 mb-8">Import Manager</h2>
-            <div className="space-y-4">
-              <button onClick={() => executeImport('merge')} className="w-full flex items-center justify-between p-6 bg-slate-50 hover:bg-indigo-50 border border-slate-200 rounded-3xl group transition-all">
-                <div className="text-left font-black">Merge Data</div>
-                <Check className="w-5 h-5 text-indigo-500" />
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-[#171717]/50">
+          <div className="bg-[#F5F5F1] border border-[#171717] rounded-md w-full max-w-sm p-5 space-y-4">
+            <div className="pb-2 border-b border-[#171717] flex items-center justify-between">
+              <h2 className="text-sm font-bold">匯入備份檔</h2>
+              <button onClick={() => setPendingImportData(null)} className="text-[#57534E] hover:text-[#171717]"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="space-y-2">
+              <button onClick={() => executeImport('merge')} className="w-full flex items-center justify-between px-3.5 py-2.5 bg-[#ECEBE4] hover:bg-[#E2E0D8] border border-[#CFCBC0] rounded text-xs font-semibold transition-colors">
+                <span>合併保留現有資料</span>
+                <Check className="w-4 h-4" />
               </button>
-              <button onClick={() => executeImport('replace')} className="w-full flex items-center justify-between p-6 bg-slate-50 hover:bg-rose-50 border border-slate-200 rounded-3xl group transition-all text-rose-600 font-black">
-                Replace Everything
+              <button onClick={() => executeImport('replace')} className="w-full flex items-center justify-between px-3.5 py-2.5 bg-[#FDEBEC] hover:bg-[#F9D7D6] border border-[#E6B8B7] rounded text-xs font-semibold text-[#9F2F2D] transition-colors">
+                <span>完全覆蓋現有資料</span>
               </button>
-              <button onClick={() => setPendingImportData(null)} className="w-full py-4 text-slate-400 font-bold text-sm">Cancel</button>
+              <button onClick={() => setPendingImportData(null)} className="w-full py-2 text-[#57534E] font-medium text-xs">
+                取消
+              </button>
             </div>
           </div>
         </div>
       )}
 
       {showSaveModal && (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-md animate-in fade-in">
-          <div className="bg-white rounded-[2.5rem] w-full max-w-md p-8 md:p-10 shadow-2xl">
-            <div className="flex justify-between items-center mb-8">
-              <h2 className="text-2xl font-black text-slate-800">Save Protocol</h2>
-              <button onClick={() => setShowSaveModal(false)} className="p-2 hover:bg-slate-100 rounded-full transition-colors"><X className="w-6 h-6 text-slate-400" /></button>
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-[#171717]/50">
+          <div className="bg-[#F5F5F1] border border-[#171717] rounded-md w-full max-w-sm p-5 space-y-4">
+            <div className="pb-2 border-b border-[#171717] flex justify-between items-center">
+              <h2 className="text-sm font-bold">本機儲存與匯出</h2>
+              <button onClick={() => setShowSaveModal(false)} className="text-[#57534E] hover:text-[#171717]"><X className="w-4 h-4" /></button>
             </div>
-            <div className="space-y-4">
-              <button onClick={saveToBrowser} className="w-full p-6 bg-slate-50 hover:bg-indigo-50 border border-slate-200 rounded-3xl font-black text-slate-800 flex items-center justify-between transition-all">
+            <div className="space-y-2">
+              <button onClick={saveToBrowser} className="w-full px-3.5 py-2.5 bg-[#ECEBE4] hover:bg-[#E2E0D8] border border-[#CFCBC0] rounded text-xs font-semibold flex items-center justify-between">
                 <div className="text-left">
-                  <p>Sync to System</p>
-                  <p className="text-[10px] text-slate-400 uppercase tracking-widest mt-1">Local Browser Storage</p>
+                  <p>寫入瀏覽器資料庫</p>
+                  <p className="font-mono text-[11px] text-[#78716C] font-normal">IndexedDB 本機儲存</p>
                 </div>
-                <Database className="w-6 h-6 text-indigo-600" />
+                <Database className="w-4 h-4 text-[#171717]" />
               </button>
-              <button onClick={saveToFile} className="w-full p-6 bg-slate-50 hover:bg-emerald-50 border border-slate-200 rounded-3xl font-black text-slate-800 flex items-center justify-between transition-all">
+              <button onClick={saveToFile} className="w-full px-3.5 py-2.5 bg-[#171717] text-[#F5F5F1] hover:bg-[#2E2E2B] rounded text-xs font-semibold flex items-center justify-between">
                 <div className="text-left">
-                  <p>Download Backup</p>
-                  <p className="text-[10px] text-slate-400 uppercase tracking-widest mt-1">Export JSON Archive</p>
+                  <p>下載 JSON 備份檔</p>
+                  <p className="font-mono text-[11px] text-[#A8A29E] font-normal">匯出完整紀錄檔案</p>
                 </div>
-                <Download className="w-6 h-6 text-emerald-600" />
+                <Download className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -790,20 +796,31 @@ const App: React.FC = () => {
   );
 };
 
-const NavItem: React.FC<{ isActive: boolean, onClick: () => void, icon: React.ReactNode, label: string }> = ({ isActive, onClick, icon, label }) => (
-  <button onClick={onClick} className={`w-full flex items-center space-x-3 px-4 py-3 rounded-xl transition-all duration-200 ${isActive ? 'bg-[#1A3A6B] text-white shadow-lg shadow-indigo-100' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'}`}>
-    {icon}
-    <span className="font-bold text-sm">{label}</span>
+const NavItem: React.FC<{ index: string; isActive: boolean; onClick: () => void; label: string }> = ({ index, isActive, onClick, label }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className={`w-full flex items-center justify-between px-3 py-2 rounded text-xs transition-colors ${
+      isActive ? 'bg-[#171717] text-[#F5F5F1] font-semibold' : 'text-[#57534E] hover:bg-[#ECEBE4] hover:text-[#171717] font-medium'
+    }`}
+  >
+    <span>{label}</span>
+    <span className={`font-mono text-[11px] ${isActive ? 'text-[#A8A29E]' : 'text-[#78716C]'}`}>{index}</span>
   </button>
 );
 
-const MobileNavItem: React.FC<{ isActive: boolean, onClick: () => void, icon: React.ReactNode, label: string }> = ({ isActive, onClick, icon, label }) => (
-  <button onClick={onClick} className={`flex-1 h-14 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors ${isActive ? 'bg-[#ECECF1] text-[#1A3A6B]' : 'text-[#1C1C1E]'}`}>
+const MobileNavItem: React.FC<{ isActive: boolean; onClick: () => void; icon: React.ReactNode; label: string }> = ({ isActive, onClick, icon, label }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className={`relative h-12 flex flex-col items-center justify-center gap-0.5 transition-colors ${
+      isActive ? 'text-[#171717] font-bold' : 'text-[#78716C] font-medium'
+    }`}
+  >
+    {isActive && <span className="absolute top-0 left-3 right-3 h-[2px] bg-[#171717]" />}
     {icon}
-    <span className={`text-[11px] font-medium ${isActive ? 'text-[#1C1C1E]' : 'text-[#8E8E93]'}`}>{label}</span>
+    <span className="text-[11px] leading-none">{label}</span>
   </button>
 );
-
-
 
 export default App;

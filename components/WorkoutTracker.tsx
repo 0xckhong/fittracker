@@ -1,39 +1,24 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { 
-  Plus, 
-  Trash2, 
-  Dumbbell, 
-  CheckCircle2,
+import {
+  Plus,
+  Trash2,
   X,
   Search,
-  Zap,
-  Flame,
-  Sparkles,
-  Loader2,
-  Activity,
-  ArrowLeft,
-  Video,
-  CalendarDays,
-  Edit2,
   ChevronDown,
   ChevronUp,
-  BrainCircuit,
-  Target,
-  Repeat,
-  Youtube,
-  AlertTriangle,
-  ExternalLink,
-  BookOpen,
   Copy,
   ChevronRight,
-  ChevronLeft as ChevronLeftIcon,
-  Layers,
-  Link2,
-  MessageSquare,
-  StickyNote,
-  TrendingUp
+  ChevronLeft,
 } from 'lucide-react';
-import { WorkoutSession, Exercise, ExerciseType, UserProfile, WorkoutTemplate, ExerciseSet, CustomExercise } from '../types';
+import {
+  WorkoutSession,
+  Exercise,
+  ExerciseType,
+  UserProfile,
+  WorkoutTemplate,
+  ExerciseSet,
+  CustomExercise,
+} from '../types';
 import { EXERCISE_DATABASE, DatabaseExercise } from '../exerciseDatabase';
 
 interface WorkoutTrackerProps {
@@ -59,7 +44,21 @@ const getLocalDateString = (date: Date | string) => {
   return `${year}-${month}-${day}`;
 };
 
-export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({ workouts, setWorkouts, templates, setTemplates, profile, selectedDate, setSelectedDate, customExercises, setCustomExercises, pendingTemplateEdit, onPendingTemplateHandled, onTemplateEditorClosed }) => {
+const WEEKDAY_ZH = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+
+export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
+  workouts,
+  setWorkouts,
+  templates,
+  setTemplates,
+  selectedDate,
+  setSelectedDate,
+  customExercises,
+  setCustomExercises,
+  pendingTemplateEdit,
+  onPendingTemplateHandled,
+  onTemplateEditorClosed,
+}) => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [trainPane, setTrainPane] = useState<'day' | 'week'>('day');
   const [sessionName, setSessionName] = useState('');
@@ -72,14 +71,21 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({ workouts, setWor
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
   const [confirmingTemplateId, setConfirmingTemplateId] = useState<string | null>(null);
   const [templateNotice, setTemplateNotice] = useState('');
-  const [pendingTemplateOverwrite, setPendingTemplateOverwrite] = useState<{ closeAfter: boolean; name: string } | null>(null);
+  const [pendingTemplateOverwrite, setPendingTemplateOverwrite] = useState<{
+    closeAfter: boolean;
+    name: string;
+  } | null>(null);
   const templateFromSettings = useRef(false);
-  
-  // Selection State
-  const [selectionView, setSelectionView] = useState<'type' | 'muscle' | 'equipment' | 'exercise'>('type');
-  const [selectedType, setSelectedType] = useState<ExerciseType | null>(null);
-  const [selectedMuscle, setSelectedMuscle] = useState<string | null>(null);
-  const [selectedEquipment, setSelectedEquipment] = useState<'Machine' | 'Cable' | 'Free Weight' | 'Bodyweight' | 'All' | null>(null);
+
+  // History filter in 'week' (all logs) view
+  const [historySearch, setHistorySearch] = useState('');
+
+  // Compact Exercise Picker Filter State
+  const [selectedType, setSelectedType] = useState<ExerciseType>('strength');
+  const [selectedMuscle, setSelectedMuscle] = useState<string>('All');
+  const [selectedEquipment, setSelectedEquipment] = useState<
+    'All' | 'Machine' | 'Cable' | 'Free Weight' | 'Bodyweight'
+  >('All');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Custom exercise / rename
@@ -94,18 +100,18 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({ workouts, setWor
   });
 
   const displayName = (name: string) => {
-    const alias = customExercises.find(c => c.aliasOf === name);
+    const alias = customExercises.find((c) => c.aliasOf === name);
     return alias?.name || name;
   };
 
   const unifiedDb: DatabaseExercise[] = useMemo(() => {
-    const stock = EXERCISE_DATABASE.map(e => {
-      const alias = customExercises.find(c => c.aliasOf === e.name);
+    const stock = EXERCISE_DATABASE.map((e) => {
+      const alias = customExercises.find((c) => c.aliasOf === e.name);
       return alias ? { ...e, name: alias.name } : e;
     });
     const customs = customExercises
-      .filter(c => !c.aliasOf)
-      .map(c => ({
+      .filter((c) => !c.aliasOf)
+      .map((c) => ({
         name: c.name,
         muscleGroup: c.muscleGroup || 'Other',
         subMuscle: c.subMuscle || 'Custom',
@@ -113,14 +119,22 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({ workouts, setWor
         equipmentType: c.equipmentType || 'Other',
         type: c.type,
       }));
-    return [...customs, ...stock];
+    const seen = new Set<string>();
+    const combined: DatabaseExercise[] = [];
+    for (const item of [...customs, ...stock]) {
+      const key = `${item.type}::${item.name.trim().toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      combined.push(item);
+    }
+    return combined;
   }, [customExercises]);
 
   // Migration Logic: Ensure all strength exercises have setsData
   useEffect(() => {
     let hasChanges = false;
-    const migratedWorkouts = workouts.map(session => {
-      const migratedExercises = session.exercises.map(ex => {
+    const migratedWorkouts = workouts.map((session) => {
+      const migratedExercises = session.exercises.map((ex) => {
         if (ex.type === 'strength' && (!ex.setsData || ex.setsData.length === 0)) {
           hasChanges = true;
           const sets = ex.sets || 4;
@@ -147,14 +161,20 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({ workouts, setWor
 
   const getHistoricalData = (exerciseName: string) => {
     const history: { date: string; sets: ExerciseSet[] }[] = [];
-    const sortedWorkouts = [...workouts].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-    
+    const sortedWorkouts = [...workouts].sort(
+      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+    );
+
     for (const session of sortedWorkouts) {
-      const ex = session.exercises.find(e => e.name === exerciseName || displayName(e.name) === exerciseName);
+      if (editingWorkoutId && session.id === editingWorkoutId) continue;
+      const ex = session.exercises.find(
+        (e) => e.name === exerciseName || displayName(e.name) === exerciseName
+      );
       if (ex && ex.setsData && ex.setsData.length > 0) {
+        const d = new Date(session.date);
         history.push({
-          date: new Date(session.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-          sets: ex.setsData
+          date: `${d.getMonth() + 1}/${d.getDate()}`,
+          sets: ex.setsData,
         });
       }
       if (history.length >= 3) break;
@@ -163,37 +183,55 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({ workouts, setWor
   };
 
   const categories = useMemo(() => {
-    if (!selectedType) return [];
-    const cats = Array.from(new Set(unifiedDb.filter(e => e.type === selectedType).map(e => e.muscleGroup)));
+    const cats = Array.from(
+      new Set(unifiedDb.filter((e) => e.type === selectedType).map((e) => e.muscleGroup))
+    );
     if (!cats.includes('Other')) cats.push('Other');
     if (!cats.includes('Custom')) {
-      const hasCustom = unifiedDb.some(e => e.muscleGroup === 'Custom' || e.subMuscle === 'Custom');
+      const hasCustom = unifiedDb.some(
+        (e) => e.type === selectedType && (e.muscleGroup === 'Custom' || e.subMuscle === 'Custom')
+      );
       if (hasCustom) cats.unshift('Custom');
     }
-    return cats;
+    return ['All', ...cats];
   }, [selectedType, unifiedDb]);
 
   const filteredExercises = useMemo(() => {
-    let list = unifiedDb;
-    if (selectedType) {
-      list = list.filter(e => e.type === selectedType);
+    let list = unifiedDb.filter((e) => e.type === selectedType);
+    if (selectedMuscle && selectedMuscle !== 'All') {
+      list = list.filter(
+        (e) =>
+          e.muscleGroup === selectedMuscle ||
+          (selectedMuscle === 'Custom' && e.subMuscle === 'Custom')
+      );
     }
-    if (selectedMuscle) {
-      list = list.filter(e => e.muscleGroup === selectedMuscle || (selectedMuscle === 'Custom' && e.subMuscle === 'Custom'));
+    if (selectedEquipment !== 'All' && selectedType === 'strength') {
+      list = list.filter(
+        (e) =>
+          e.equipmentType === selectedEquipment ||
+          e.equipmentType === 'Other' ||
+          e.equipmentType === 'Bodyweight' ||
+          e.equipmentType === 'None'
+      );
     }
-    if (selectedEquipment && selectedEquipment !== 'All' && selectedType === 'strength') {
-      list = list.filter(e => e.equipmentType === selectedEquipment || e.equipmentType === 'Other' || e.equipmentType === 'Bodyweight' || e.equipmentType === 'None');
-    }
-    if (searchQuery) {
-      list = list.filter(e => e.name.toLowerCase().includes(searchQuery.toLowerCase()));
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      list = list.filter(
+        (e) =>
+          e.name.toLowerCase().includes(q) ||
+          (e.muscleGroup || '').toLowerCase().includes(q) ||
+          (e.subMuscle || '').toLowerCase().includes(q)
+      );
     }
     return list;
   }, [selectedMuscle, selectedEquipment, selectedType, searchQuery, unifiedDb]);
 
   const getMuscleFocus = (session: WorkoutSession) => {
     const muscles = new Set<string>();
-    session.exercises.forEach(ex => {
-      const dbEx = unifiedDb.find(d => d.name === ex.name) || EXERCISE_DATABASE.find(d => d.name === ex.name);
+    session.exercises.forEach((ex) => {
+      const dbEx =
+        unifiedDb.find((d) => d.name === ex.name) ||
+        EXERCISE_DATABASE.find((d) => d.name === ex.name);
       if (dbEx) muscles.add(dbEx.muscleGroup);
       else if (ex.type === 'cardio') muscles.add('Cardio');
       else if (ex.type === 'sport') muscles.add('Sport');
@@ -203,64 +241,72 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({ workouts, setWor
   };
 
   const calculateTotalStats = (session: WorkoutSession) => {
-    return session.exercises.reduce((acc, ex) => {
-      if (ex.type === 'strength') {
-        if (ex.setsData && ex.setsData.length > 0) {
-          acc.sets += ex.setsData.length;
-          ex.setsData.forEach(s => {
-            acc.reps += s.reps;
-            acc.volume += s.reps * s.weight;
-          });
-        } else {
-          acc.sets += ex.sets || 0;
-          acc.reps += (ex.sets || 0) * (ex.reps || 0);
-          acc.volume += (ex.sets || 0) * (ex.reps || 0) * (ex.weight || 0);
+    return session.exercises.reduce(
+      (acc, ex) => {
+        if (ex.type === 'strength') {
+          if (ex.setsData && ex.setsData.length > 0) {
+            acc.sets += ex.setsData.length;
+            ex.setsData.forEach((s) => {
+              acc.reps += s.reps;
+              acc.volume += s.reps * s.weight;
+            });
+          } else {
+            acc.sets += ex.sets || 0;
+            acc.reps += (ex.sets || 0) * (ex.reps || 0);
+            acc.volume += (ex.sets || 0) * (ex.reps || 0) * (ex.weight || 0);
+          }
         }
-      }
-      return acc;
-    }, { sets: 0, reps: 0, volume: 0 });
+        return acc;
+      },
+      { sets: 0, reps: 0, volume: 0 }
+    );
   };
+
+  const nid = () =>
+    Math.random().toString(36).substr(2, 9) + Date.now() + Math.random().toString(36).slice(2, 6);
 
   const addExercise = (type: ExerciseType, name: string, videoUrl?: string) => {
     const defaultSets = 4;
     const defaultReps = 10;
     const ex: Exercise = {
-      id: Math.random().toString(36).substr(2, 9) + Date.now(),
+      id: nid(),
       name,
       type,
       sets: type === 'strength' ? defaultSets : undefined,
       reps: type === 'strength' ? defaultReps : undefined,
       weight: type === 'strength' ? 0 : undefined,
-      setsData: type === 'strength'
-        ? Array.from({ length: defaultSets }, (_, i) => ({
-            id: String(i + 1),
-            reps: defaultReps,
-            weight: 0,
-          }))
-        : undefined,
+      setsData:
+        type === 'strength'
+          ? Array.from({ length: defaultSets }, () => ({
+              id: nid(),
+              reps: defaultReps,
+              weight: 0,
+            }))
+          : undefined,
       duration: type !== 'strength' ? 30 : undefined,
       caloriesBurned: 100,
       videoUrl,
-      remark: ''
+      remark: '',
     };
-    setExercises(prev => [...prev, ex]);
+    setExercises((prev) => [...prev, ex]);
   };
 
   const addCustomAndUse = () => {
     const name = customNameDraft.trim();
-    if (!name || !selectedType) return;
-    const exists = customExercises.some(c => c.name.toLowerCase() === name.toLowerCase()) ||
-      EXERCISE_DATABASE.some(e => e.name.toLowerCase() === name.toLowerCase());
+    if (!name) return;
+    const exists =
+      customExercises.some((c) => c.name.toLowerCase() === name.toLowerCase()) ||
+      EXERCISE_DATABASE.some((e) => e.name.toLowerCase() === name.toLowerCase());
     if (!exists) {
-      setCustomExercises(prev => [
+      setCustomExercises((prev) => [
         ...prev,
         {
-          id: Math.random().toString(36).substr(2, 9) + Date.now(),
+          id: nid(),
           name,
           type: selectedType,
-          muscleGroup: selectedMuscle || 'Custom',
+          muscleGroup: selectedMuscle !== 'All' ? selectedMuscle : 'Custom',
           subMuscle: 'Custom',
-          equipmentType: (selectedEquipment && selectedEquipment !== 'All' ? selectedEquipment : 'Other') as any,
+          equipmentType: (selectedEquipment !== 'All' ? selectedEquipment : 'Other') as any,
           createdAt: Date.now(),
         },
       ]);
@@ -270,24 +316,23 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({ workouts, setWor
   };
 
   const renameExerciseInSession = (id: string, newName: string) => {
-    // Do not trim while typing — iOS caret + long names break otherwise
-    setExercises(prev => prev.map(ex => (ex.id === id ? { ...ex, name: newName } : ex)));
+    setExercises((prev) => prev.map((ex) => (ex.id === id ? { ...ex, name: newName } : ex)));
   };
 
   const commitExerciseName = (id: string) => {
-    setExercises(prev =>
-      prev.map(ex => (ex.id === id ? { ...ex, name: (ex.name || '').trim() || ex.name } : ex))
+    setExercises((prev) =>
+      prev.map((ex) => (ex.id === id ? { ...ex, name: (ex.name || '').trim() || ex.name } : ex))
     );
   };
 
   const saveExerciseToLibrary = (ex: Exercise) => {
     const name = ex.name.trim();
     if (!name) return;
-    if (customExercises.some(c => c.name.toLowerCase() === name.toLowerCase())) return;
-    setCustomExercises(prev => [
+    if (customExercises.some((c) => c.name.toLowerCase() === name.toLowerCase())) return;
+    setCustomExercises((prev) => [
       ...prev,
       {
-        id: Math.random().toString(36).substr(2, 9) + Date.now(),
+        id: nid(),
         name,
         type: ex.type,
         muscleGroup: 'Custom',
@@ -302,10 +347,10 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({ workouts, setWor
   const addCustomFromManager = () => {
     const name = newCustomForm.name.trim();
     if (!name) return;
-    setCustomExercises(prev => [
+    setCustomExercises((prev) => [
       ...prev,
       {
-        id: Math.random().toString(36).substr(2, 9) + Date.now(),
+        id: nid(),
         name,
         type: newCustomForm.type,
         muscleGroup: newCustomForm.muscleGroup || 'Custom',
@@ -320,89 +365,101 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({ workouts, setWor
   const renameCustomExercise = (id: string, newName: string) => {
     const trimmed = newName.trim();
     if (!trimmed) return;
-    const target = customExercises.find(c => c.id === id);
+    const target = customExercises.find((c) => c.id === id);
     if (!target) return;
     const oldName = target.name;
-    setCustomExercises(prev => prev.map(c => (c.id === id ? { ...c, name: trimmed } : c)));
-    // Optionally rewrite logged history names for exact match
-    setWorkouts(prev =>
-      prev.map(w => ({
+    setCustomExercises((prev) => prev.map((c) => (c.id === id ? { ...c, name: trimmed } : c)));
+    setWorkouts((prev) =>
+      prev.map((w) => ({
         ...w,
-        exercises: w.exercises.map(e => (e.name === oldName ? { ...e, name: trimmed } : e)),
+        exercises: w.exercises.map((e) => (e.name === oldName ? { ...e, name: trimmed } : e)),
       }))
     );
-    setExercises(prev => prev.map(e => (e.name === oldName ? { ...e, name: trimmed } : e)));
+    setExercises((prev) => prev.map((e) => (e.name === oldName ? { ...e, name: trimmed } : e)));
   };
 
   const deleteCustomExercise = (id: string) => {
-    setCustomExercises(prev => prev.filter(c => c.id !== id));
+    setCustomExercises((prev) => prev.filter((c) => c.id !== id));
   };
 
   const updateExercise = (id: string, updates: Partial<Exercise>) => {
-    setExercises(prev => prev.map(ex => ex.id === id ? { ...ex, ...updates } : ex));
+    setExercises((prev) => prev.map((ex) => (ex.id === id ? { ...ex, ...updates } : ex)));
   };
 
   const moveExercise = (index: number, direction: 'up' | 'down') => {
     const newExercises = [...exercises];
     const targetIndex = direction === 'up' ? index - 1 : index + 1;
     if (targetIndex < 0 || targetIndex >= newExercises.length) return;
-    [newExercises[index], newExercises[targetIndex]] = [newExercises[targetIndex], newExercises[index]];
+    [newExercises[index], newExercises[targetIndex]] = [
+      newExercises[targetIndex],
+      newExercises[index],
+    ];
     setExercises(newExercises);
   };
 
   const handleLogWorkout = () => {
-    if (!sessionName || exercises.length === 0) return;
+    if (!sessionName.trim() || exercises.length === 0) return;
     const session: WorkoutSession = {
-      id: editingWorkoutId || (Math.random().toString(36).substr(2, 9) + Date.now()),
+      id: editingWorkoutId || nid(),
       date: new Date(sessionDate).toISOString(),
-      name: sessionName,
+      name: sessionName.trim(),
       exercises,
       totalCaloriesBurned: exercises.reduce((acc, ex) => acc + (ex.caloriesBurned || 0), 0),
-      includeInNetCalories
+      includeInNetCalories,
     };
-    setWorkouts(prev => editingWorkoutId ? prev.map(w => w.id === editingWorkoutId ? session : w) : [...prev, session]);
-    setSelectedDate(sessionDate); // Sync global date on save
+    setWorkouts((prev) =>
+      editingWorkoutId ? prev.map((w) => (w.id === editingWorkoutId ? session : w)) : [...prev, session]
+    );
+    setSelectedDate(sessionDate);
     setShowAddModal(false);
     setIsDeleting(false);
   };
 
   const handleDeleteWorkout = (id: string) => {
-    setWorkouts(prev => prev.filter(w => w.id !== id));
+    setWorkouts((prev) => prev.filter((w) => w.id !== id));
     setShowAddModal(false);
     setIsDeleting(false);
     setConfirmingCardId(null);
   };
 
+  const cloneExercises = (list: Exercise[]): Exercise[] =>
+    list.map((ex) => {
+      const sets = ex.sets || ex.setsData?.length || (ex.type === 'strength' ? 4 : 0);
+      const reps = ex.reps || ex.setsData?.[0]?.reps || 10;
+      const weight = ex.weight || ex.setsData?.[0]?.weight || 0;
+      const setsData =
+        ex.type === 'strength'
+          ? (ex.setsData && ex.setsData.length > 0
+              ? ex.setsData
+              : Array.from({ length: sets }, () => ({ id: '', reps, weight }))
+            ).map((s) => ({ ...s, id: nid() }))
+          : ex.setsData?.map((s) => ({ ...s, id: nid() }));
+      return {
+        ...ex,
+        id: nid(),
+        sets: ex.type === 'strength' ? setsData?.length || sets : ex.sets,
+        setsData,
+      };
+    });
+
+  const resetSelection = () => {
+    setSelectedType('strength');
+    setSelectedMuscle('All');
+    setSelectedEquipment('All');
+    setSearchQuery('');
+  };
+
   const handleCopyWorkout = (session: WorkoutSession) => {
     setEditingWorkoutId(null);
     setEditingTemplateId(null);
-    setSessionName(`${session.name} (Copy)`);
-    const clonedExercises = session.exercises.map(ex => ({
-      ...ex,
-      id: Math.random().toString(36).substr(2, 9) + Date.now(),
-      setsData: ex.setsData?.map(s => ({
-        ...s,
-        id: Math.random().toString(36).substr(2, 9) + Date.now() + Math.random()
-      }))
-    }));
-    setExercises(clonedExercises);
+    setSessionName(`${session.name}`);
+    setSessionDate(selectedDate);
+    setExercises(cloneExercises(session.exercises));
     setIncludeInNetCalories(session.includeInNetCalories !== false);
+    resetSelection();
     setShowAddModal(true);
     setIsDeleting(false);
   };
-
-  const nid = () => Math.random().toString(36).substr(2, 9) + Date.now() + Math.random().toString(36).slice(2, 6);
-
-  const cloneExercises = (list: Exercise[]): Exercise[] => list.map(ex => {
-    const sets = ex.sets || ex.setsData?.length || (ex.type === 'strength' ? 4 : 0);
-    const reps = ex.reps || ex.setsData?.[0]?.reps || 10;
-    const weight = ex.weight || ex.setsData?.[0]?.weight || 0;
-    const setsData = ex.type === 'strength'
-      ? (ex.setsData && ex.setsData.length > 0 ? ex.setsData : Array.from({ length: sets }, () => ({ id: '', reps, weight })))
-          .map(s => ({ ...s, id: nid() }))
-      : ex.setsData?.map(s => ({ ...s, id: nid() }));
-    return { ...ex, id: nid(), sets: ex.type === 'strength' ? (setsData?.length || sets) : ex.sets, setsData };
-  });
 
   const openBlankSession = () => {
     setEditingWorkoutId(null);
@@ -415,6 +472,7 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({ workouts, setWor
     setIsDeleting(false);
     setConfirmingCardId(null);
     setPendingTemplateOverwrite(null);
+    setTemplateNotice('');
     setShowAddModal(true);
   };
 
@@ -428,6 +486,7 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({ workouts, setWor
     resetSelection();
     setIsDeleting(false);
     setPendingTemplateOverwrite(null);
+    setTemplateNotice('');
     setShowAddModal(true);
   };
 
@@ -440,26 +499,30 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({ workouts, setWor
     resetSelection();
     setIsDeleting(false);
     setPendingTemplateOverwrite(null);
+    setTemplateNotice('');
     setShowAddModal(true);
   };
 
   const saveCurrentAsTemplate = (closeAfter = false, confirmed = false) => {
     const name = sessionName.trim();
     if (!name || exercises.length === 0) return;
-    const byName = templates.find(t => t.name.trim().toLowerCase() === name.toLowerCase());
+    const byName = templates.find((t) => t.name.trim().toLowerCase() === name.toLowerCase());
     if (byName && !confirmed) {
       setPendingTemplateOverwrite({ closeAfter, name: byName.name });
       setTemplateNotice('');
       return;
     }
-    const editingExisting = editingTemplateId && editingTemplateId !== 'new'
-      ? templates.find(t => t.id === editingTemplateId)
-      : undefined;
+    const editingExisting =
+      editingTemplateId && editingTemplateId !== 'new'
+        ? templates.find((t) => t.id === editingTemplateId)
+        : undefined;
     const target = byName || editingExisting;
     const id = target?.id || nid();
     const payload: WorkoutTemplate = { id, name, exercises: cloneExercises(exercises) };
-    setTemplates(prev => prev.some(t => t.id === id) ? prev.map(t => t.id === id ? payload : t) : [...prev, payload]);
-    setTemplateNotice(byName ? `已覆寫 template: ${byName.name}` : `Saved template: ${name}`);
+    setTemplates((prev) =>
+      prev.some((t) => t.id === id) ? prev.map((t) => (t.id === id ? payload : t)) : [...prev, payload]
+    );
+    setTemplateNotice(byName ? `已覆寫範本：${byName.name}` : `已儲存範本：${name}`);
     setPendingTemplateOverwrite(null);
     if (closeAfter) closeEditor();
   };
@@ -478,7 +541,7 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({ workouts, setWor
     templateFromSettings.current = true;
     if (pendingTemplateEdit === 'new') openTemplateEditor();
     else {
-      const tpl = templates.find(t => t.id === pendingTemplateEdit);
+      const tpl = templates.find((t) => t.id === pendingTemplateEdit);
       if (tpl) openTemplateEditor(tpl);
       else openTemplateEditor();
     }
@@ -486,19 +549,12 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({ workouts, setWor
   }, [pendingTemplateEdit]);
 
   const deleteTemplate = (id: string) => {
-    setTemplates(prev => prev.filter(t => t.id !== id));
+    setTemplates((prev) => prev.filter((t) => t.id !== id));
     setConfirmingTemplateId(null);
   };
 
-  const templateSetCount = (tpl: WorkoutTemplate) => tpl.exercises.reduce((n, ex) => n + (ex.setsData?.length || ex.sets || 0), 0);
-
-  const resetSelection = () => {
-    setSelectionView('type');
-    setSelectedType(null);
-    setSelectedMuscle(null);
-    setSelectedEquipment(null);
-    setSearchQuery('');
-  };
+  const templateSetCount = (tpl: WorkoutTemplate) =>
+    tpl.exercises.reduce((n, ex) => n + (ex.setsData?.length || ex.sets || 0), 0);
 
   const shiftTrainDate = (days: number) => {
     const [y, m, d] = selectedDate.split('-').map(Number);
@@ -506,786 +562,1327 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({ workouts, setWor
     date.setDate(date.getDate() + days);
     setSelectedDate(getLocalDateString(date));
   };
+
   const trainViewed = (() => {
     const [y, m, d] = selectedDate.split('-').map(Number);
     return new Date(y, (m || 1) - 1, d || 1);
   })();
-  const trainDateLabel = `${selectedDate === getLocalDateString(new Date()) ? 'Today ' : ''}${trainViewed.getMonth() + 1}/${trainViewed.getDate()} (${trainViewed.toLocaleDateString('en-US', { weekday: 'short' })})`;
-  const todaySessions = workouts.filter(w => getLocalDateString(new Date(w.date)) === selectedDate);
-  const todaySession = todaySessions[0];
+  const isToday = selectedDate === getLocalDateString(new Date());
+  const trainDateLabel = `${trainViewed.getMonth() + 1}月${trainViewed.getDate()}日 ${
+    WEEKDAY_ZH[trainViewed.getDay()]
+  }`;
+
+  const todaySessions = useMemo(
+    () => workouts.filter((w) => getLocalDateString(new Date(w.date)) === selectedDate),
+    [workouts, selectedDate]
+  );
+
+  const todaySummary = useMemo(() => {
+    return todaySessions.reduce(
+      (acc, s) => {
+        const st = calculateTotalStats(s);
+        acc.moves += s.exercises.length;
+        acc.sets += st.sets;
+        acc.volume += st.volume;
+        acc.kcal += s.totalCaloriesBurned || 0;
+        return acc;
+      },
+      { moves: 0, sets: 0, volume: 0, kcal: 0 }
+    );
+  }, [todaySessions]);
+
+  const sortedHistoryWorkouts = useMemo(() => {
+    const sorted = [...workouts].sort(
+      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+    );
+    if (!historySearch.trim()) return sorted;
+    const q = historySearch.trim().toLowerCase();
+    return sorted.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        s.exercises.some(
+          (e) => e.name.toLowerCase().includes(q) || displayName(e.name).toLowerCase().includes(q)
+        )
+    );
+  }, [workouts, historySearch, customExercises]);
+
   const openSession = (session: WorkoutSession) => {
     const d = getLocalDateString(new Date(session.date));
     setEditingWorkoutId(session.id);
     setEditingTemplateId(null);
     setSessionName(session.name);
-    setExercises(session.exercises);
+    setExercises(cloneExercises(session.exercises));
     setSessionDate(d);
     setSelectedDate(d);
     setIncludeInNetCalories(session.includeInNetCalories !== false);
     resetSelection();
     setIsDeleting(false);
+    setPendingTemplateOverwrite(null);
+    setTemplateNotice('');
     setShowAddModal(true);
   };
 
+  const formatExerciseCompactSummary = (ex: Exercise) => {
+    if (ex.type !== 'strength') {
+      return `${ex.duration || 0} 分鐘 · ${ex.caloriesBurned || 0} kcal`;
+    }
+    const sets = ex.setsData || [];
+    if (sets.length === 0) {
+      return `${ex.sets || 0} 組 × ${ex.reps || 0}${ex.weight ? ` @ ${ex.weight}kg` : ''}`;
+    }
+    const maxWeight = Math.max(...sets.map((s) => s.weight || 0));
+    const compactSets = sets
+      .slice(0, 5)
+      .map((s) => `${s.weight}×${s.reps}`)
+      .join(' / ');
+    return `${sets.length}組${maxWeight > 0 ? ` (最高 ${maxWeight}kg)` : ''} · ${compactSets}${
+      sets.length > 5 ? ` +${sets.length - 5}` : ''
+    }`;
+  };
+
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-1 text-[17px] font-semibold tracking-tight">
-          <button type="button" onClick={() => shiftTrainDate(-1)} className="p-1 text-[#8E8E93]" aria-label="Previous day"><ChevronLeftIcon className="w-5 h-5" /></button>
-          <span>{trainDateLabel}</span>
-          <button type="button" onClick={() => shiftTrainDate(1)} className="p-1 text-[#8E8E93]" aria-label="Next day"><ChevronRight className="w-5 h-5" /></button>
+    <div className="space-y-3 tnum">
+      {/* Editorial Top Rule Bar */}
+      <div className="flex items-center justify-between pb-2 border-b border-[#171717]">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => shiftTrainDate(-1)}
+            className="p-1 -ml-1 text-[#57534E] hover:text-[#171717]"
+            aria-label="Previous day"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <span className="text-[15px] font-bold tracking-tight">{trainDateLabel}</span>
+          {isToday && <span className="font-mono text-[11px] text-[#57534E] ml-1">今日</span>}
+          <button
+            type="button"
+            onClick={() => shiftTrainDate(1)}
+            className="p-1 text-[#57534E] hover:text-[#171717]"
+            aria-label="Next day"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
         </div>
-        <div className="bg-[#E6E5EA] rounded-full p-[3px] flex h-[34px]">
-          <button type="button" onClick={() => setTrainPane('day')} className={`px-3 rounded-full text-sm font-semibold ${trainPane === 'day' ? 'bg-white text-[#1C1C1E] shadow-sm' : 'text-[#8E8E93]'}`}>Day</button>
-          <button type="button" onClick={() => setTrainPane('week')} className={`px-3 rounded-full text-sm font-semibold ${trainPane === 'week' ? 'bg-white text-[#1C1C1E] shadow-sm' : 'text-[#8E8E93]'}`}>Week</button>
+
+        <div className="flex items-center border border-[#CFCBC0] rounded p-0.5 text-xs">
+          <button
+            type="button"
+            onClick={() => setTrainPane('day')}
+            className={`px-2.5 py-0.5 rounded-sm font-medium transition-colors ${
+              trainPane === 'day' ? 'bg-[#171717] text-[#F5F5F1]' : 'text-[#57534E]'
+            }`}
+          >
+            今日
+          </button>
+          <button
+            type="button"
+            onClick={() => setTrainPane('week')}
+            className={`px-2.5 py-0.5 rounded-sm font-medium transition-colors ${
+              trainPane === 'week' ? 'bg-[#171717] text-[#F5F5F1]' : 'text-[#57534E]'
+            }`}
+          >
+            全部紀錄
+          </button>
         </div>
       </div>
 
-      {trainPane === 'day' && (
-        <>
-          <div className="bg-white rounded-[26px] px-[18px] py-4 shadow-[0_8px_24px_rgba(20,20,30,0.03)]">
-            <div className="flex items-center justify-between text-[13px] text-[#8E8E93]"><span>{selectedDate}</span><span className="text-[#1A3A6B] font-bold">train</span></div>
-            <p className="mt-2 text-[17px] font-bold">{todaySession?.name || 'No session'}</p>
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-[54px] leading-none font-bold tracking-tight">{todaySession?.exercises?.length || 0}</span>
-              <span className="text-[18px] text-[#8E8E93]">moves</span>
+      {/* Action & Summary Strip */}
+      <div className="py-2 border-b border-[#DCDAD2] flex items-end justify-between gap-2">
+        <div>
+          <span className="text-xs text-[#57534E]">
+            {trainPane === 'day' ? '當日訓練總計' : '歷史訓練檔案'}
+          </span>
+          {trainPane === 'day' ? (
+            todaySessions.length > 0 ? (
+              <div className="flex items-baseline gap-2 mt-0.5">
+                <span className="font-mono text-[26px] leading-none font-bold text-[#171717]">
+                  {todaySummary.sets > 0 ? `${todaySummary.sets}` : `${todaySummary.moves}`}
+                </span>
+                <span className="font-mono text-xs text-[#57534E]">
+                  {todaySummary.sets > 0 ? '組' : '項'} · {todaySummary.moves} 動作
+                  {todaySummary.volume > 0 ? ` · ${todaySummary.volume.toLocaleString()} kg 容量` : ''}
+                </span>
+              </div>
+            ) : (
+              <p className="text-[16px] font-bold text-[#57534E] mt-0.5">未有訓練紀錄</p>
+            )
+          ) : (
+            <div className="flex items-baseline gap-2 mt-0.5">
+              <span className="font-mono text-[24px] leading-none font-bold text-[#171717]">
+                {workouts.length}
+              </span>
+              <span className="font-mono text-xs text-[#57534E]">
+                次訓練 · {templates.length} 個範本 · {customExercises.length} 自訂動作
+              </span>
             </div>
-          </div>
-          <div className="bg-white rounded-[26px] px-[18px] pt-4 pb-2 shadow-[0_8px_24px_rgba(20,20,30,0.03)]">
-            <div className="flex items-baseline justify-between"><h2 className="text-[20px] font-bold">Session</h2><span className="text-sm text-[#8E8E93]">{todaySession ? 'today' : 'not started'}</span></div>
-            {(todaySession?.exercises || []).slice(0, 6).map(ex => (
-              <button type="button" key={ex.id} onClick={() => todaySession && openSession(todaySession)} className="w-full flex items-center gap-3 py-3 border-t border-[#F0F0F2] first:border-0 text-left">
-                <div className="w-11 h-11 rounded-[14px] bg-[#F3F3F5] text-[#8E8E93] grid place-items-center"><Dumbbell className="w-5 h-5" /></div>
-                <div className="flex-1 min-w-0"><p className="font-semibold truncate">{ex.name}</p><p className="text-sm text-[#1A3A6B]">{ex.setsData?.length || ex.sets || 4} sets</p></div>
-                <span className="w-[26px] h-[26px] rounded-full border-[1.6px] border-[#1A3A6B] text-[#1A3A6B] grid place-items-center"><Plus className="w-3.5 h-3.5" /></span>
-              </button>
-            ))}
-            {!todaySession && templates.slice(0, 3).map(tpl => (
-              <button type="button" key={tpl.id} onClick={() => openFromTemplate(tpl)} className="w-full flex items-center gap-3 py-3 border-t border-[#F0F0F2] first:border-0 text-left">
-                <div className="w-11 h-11 rounded-[14px] bg-[#F3F3F5] text-[#8E8E93] grid place-items-center"><Copy className="w-5 h-5" /></div>
-                <div className="flex-1 min-w-0"><p className="font-semibold truncate">{tpl.name}</p><p className="text-sm text-[#1A3A6B]">Copy template</p></div>
-                <span className="w-[26px] h-[26px] rounded-full border-[1.6px] border-[#1A3A6B] text-[#1A3A6B] grid place-items-center"><Plus className="w-3.5 h-3.5" /></span>
-              </button>
-            ))}
-            <button type="button" onClick={openBlankSession} className="w-full flex items-center gap-2 py-3 border-t border-[#F0F0F2] text-[#1A3A6B] font-semibold">
-              <Plus className="w-4 h-4" /> Add exercise
-            </button>
-          </div>
-          <button type="button" onClick={openBlankSession} className={`fixed z-[60] right-[22px] w-[58px] h-[58px] rounded-full bg-[#1A3A6B] text-white grid place-items-center shadow-[0_8px_18px_rgba(26,58,107,0.32)] ${showAddModal ? 'hidden' : ''}`} style={{ bottom: 'calc(env(safe-area-inset-bottom) + 96px)' }} aria-label="New session">
-            <Plus className="w-6 h-6" />
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowLibraryManager(true)}
+            className="px-2.5 py-1.5 border border-[#CFCBC0] bg-[#FAF9F6] rounded text-xs font-medium text-[#171717] hover:border-[#171717]"
+          >
+            動作庫
           </button>
-        </>
+          <button
+            type="button"
+            onClick={openBlankSession}
+            className="px-3 py-1.5 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold flex items-center gap-1"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>新增訓練</span>
+          </button>
+        </div>
+      </div>
+
+      {templateNotice && (
+        <div className="px-2.5 py-1.5 bg-[#EDF3EC] border border-[#B8D4BC] text-[#2E5A36] rounded text-xs font-medium flex items-center justify-between">
+          <span>{templateNotice}</span>
+          <button type="button" onClick={() => setTemplateNotice('')} className="text-xs underline">
+            關閉
+          </button>
+        </div>
       )}
 
-      {trainPane === 'week' && (
-      <div className="space-y-10">
-      <div className="flex justify-between items-center px-1">
-        <div>
-          <h1 className="text-[20px] font-semibold text-[#1C1C1E] tracking-tight">Train</h1>
-          <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mt-1">Sessions</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowLibraryManager(true)}
-            className="bg-white border border-slate-200 text-slate-600 px-4 py-2.5 rounded-xl flex items-center space-x-2 font-black text-xs uppercase tracking-widest hover:border-indigo-300 transition-all"
-          >
-            <BookOpen className="w-4 h-4" />
-            <span className="hidden sm:inline">Exercises</span>
-          </button>
-          <button onClick={openBlankSession} className="bg-indigo-600 text-white px-5 py-2.5 rounded-xl flex items-center space-x-2 font-black text-xs uppercase tracking-widest shadow-lg shadow-indigo-100 hover:bg-indigo-700 transition-all">
-            <Plus className="w-4 h-4" />
-            <span className="hidden sm:inline">New Session</span>
-            <span className="sm:hidden">Log</span>
-          </button>
-        </div>
-      </div>
+      {/* DAY VIEW */}
+      {trainPane === 'day' && (
+        <div className="space-y-4">
+          {todaySessions.map((session) => {
+            const stats = calculateTotalStats(session);
+            const isConfirming = confirmingCardId === session.id;
+            return (
+              <div key={session.id} className="border border-[#171717] rounded bg-[#FAF9F6]">
+                {/* Session Header */}
+                <div className="px-3 py-2 border-b border-[#171717] bg-[#ECEBE4] flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-sm font-bold text-[#171717]">{session.name}</h2>
+                      {getMuscleFocus(session).map((m) => (
+                        <span
+                          key={m}
+                          className="font-mono text-[10px] px-1.5 py-0.5 border border-[#CFCBC0] bg-[#FAF9F6] rounded-sm text-[#57534E]"
+                        >
+                          {m}
+                        </span>
+                      ))}
+                    </div>
+                    <p className="font-mono text-[11px] text-[#57534E] mt-0.5">
+                      {session.exercises.length} 動作
+                      {stats.sets > 0 ? ` · ${stats.sets} 組 · ${stats.volume.toLocaleString()} kg` : ''}
+                      {session.totalCaloriesBurned > 0
+                        ? ` · 消耗 ${session.totalCaloriesBurned} kcal${
+                            session.includeInNetCalories !== false ? ' (已計入淨熱量)' : ''
+                          }`
+                        : ''}
+                    </p>
+                  </div>
 
-      {templateNotice && <p className="text-xs font-bold text-emerald-700 px-1">{templateNotice}</p>}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isConfirming ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmingCardId(null)}
+                          className="px-2 py-1 text-xs text-[#57534E] border border-[#CFCBC0] bg-[#FAF9F6] rounded"
+                        >
+                          取消
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteWorkout(session.id)}
+                          className="px-2.5 py-1 text-xs font-semibold bg-[#9F2F2D] text-[#F5F5F1] rounded"
+                        >
+                          確定刪除
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyWorkout(session)}
+                          className="px-2 py-1 text-xs text-[#57534E] hover:text-[#171717] border border-[#CFCBC0] bg-[#FAF9F6] rounded"
+                          title="複製此課表"
+                        >
+                          複製
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmingCardId(session.id)}
+                          className="px-2 py-1 text-xs text-[#9F2F2D] border border-[#E6B8B7] bg-[#FDEBEC] rounded"
+                        >
+                          刪除
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openSession(session)}
+                          className="px-2.5 py-1 text-xs font-semibold bg-[#171717] text-[#F5F5F1] rounded"
+                        >
+                          編輯組數
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {[...workouts].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).map((session: WorkoutSession) => {
-          const isConfirming = confirmingCardId === session.id;
-          
-          return (
-            <div key={session.id} className={`bg-white rounded-[2rem] p-6 shadow-sm border transition-all hover:shadow-md relative group overflow-hidden ${isConfirming ? 'border-rose-200 ring-2 ring-rose-50' : 'border-slate-100'}`}>
-              <div className="flex items-center space-x-4 mb-6">
-                <div className={`p-3 rounded-2xl transition-colors ${isConfirming ? 'bg-rose-50 text-rose-600' : 'bg-indigo-50 text-indigo-600'}`}>
-                  <Activity className="w-6 h-6" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <h3 className="text-lg font-black text-slate-800 truncate leading-tight">{session.name}</h3>
-                  <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mt-0.5">{new Date(session.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</p>
-                </div>
-              </div>
-              
-              <div className="space-y-4">
-                {/* Muscle Focus Tags */}
-                <div className="flex flex-wrap gap-1.5 mb-4">
-                  {getMuscleFocus(session).map(muscle => (
-                    <span key={muscle} className="text-[8px] font-black bg-indigo-50 text-indigo-600 px-2 py-0.5 rounded-md uppercase tracking-tighter border border-indigo-100/50">
-                      {muscle}
-                    </span>
+                {/* Exercise Rows */}
+                <div className="divide-y divide-[#DCDAD2]">
+                  {session.exercises.map((ex, idx) => (
+                    <button
+                      type="button"
+                      key={ex.id}
+                      onClick={() => openSession(session)}
+                      className="w-full px-3 py-2 text-left hover:bg-[#ECEBE4]/60 transition-colors flex items-start justify-between gap-3"
+                    >
+                      <div className="flex items-start gap-2 min-w-0 flex-1">
+                        <span className="font-mono text-xs text-[#78716C] pt-0.5 shrink-0">
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13px] font-semibold text-[#171717] leading-snug">
+                            {displayName(ex.name)}
+                          </p>
+                          <p className="font-mono text-[11px] text-[#57534E] mt-0.5">
+                            {formatExerciseCompactSummary(ex)}
+                          </p>
+                          {ex.remark && (
+                            <p className="text-[11px] text-[#78716C] mt-0.5">備註：{ex.remark}</p>
+                          )}
+                        </div>
+                      </div>
+                      <span className="font-mono text-[11px] text-[#57534E] shrink-0 pt-0.5">編輯</span>
+                    </button>
                   ))}
                 </div>
+              </div>
+            );
+          })}
 
-                <div className="space-y-3">
-                  {session.exercises.slice(0, 3).map((ex: Exercise) => (
-                    <div key={ex.id} className="flex justify-between items-center group/item">
-                      <div className="flex flex-col min-w-0">
-                        <span className="text-xs font-bold text-slate-700 truncate group-hover/item:text-indigo-600 transition-colors">{displayName(ex.name)}</span>
-                        {ex.remark && <span className="text-[9px] text-slate-400 italic truncate leading-tight">{ex.remark}</span>}
-                      </div>
-                      <div className="flex items-center space-x-2 ml-2 flex-shrink-0">
-                        <span className="text-[10px] font-black text-slate-500 bg-slate-50 px-2 py-1 rounded-lg uppercase">
-                          {ex.type === 'strength' ? `${ex.setsData?.length || ex.sets} sets` : `${ex.duration}m`}
+          {/* Templates Ledger Section */}
+          <div className="pt-1">
+            <div className="flex items-center justify-between pb-1.5 border-b border-[#171717]">
+              <span className="text-xs font-bold text-[#171717]">
+                訓練範本（一鍵套用到 {trainViewed.getMonth() + 1}/{trainViewed.getDate()}）
+              </span>
+              <button
+                type="button"
+                onClick={() => openTemplateEditor()}
+                className="font-mono text-xs text-[#171717] underline"
+              >
+                + 新增範本
+              </button>
+            </div>
+
+            {templates.length === 0 ? (
+              <p className="py-4 text-xs text-[#78716C]">
+                未有儲存範本。新增訓練後可按「存為範本」，下次一撳即套用。
+              </p>
+            ) : (
+              <div className="divide-y divide-[#DCDAD2] border-b border-[#DCDAD2]">
+                {templates.map((tpl) => (
+                  <div
+                    key={tpl.id}
+                    className="py-2 flex items-center justify-between gap-2"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => openFromTemplate(tpl)}
+                      className="flex-1 min-w-0 text-left group"
+                    >
+                      <div className="flex items-baseline gap-2">
+                        <span className="text-[13px] font-semibold text-[#171717] group-hover:underline truncate">
+                          {tpl.name}
                         </span>
-                        {ex.type === 'strength' && (ex.setsData?.some(s => s.weight > 0) || (ex.weight && ex.weight > 0)) && (
-                          <span className="text-[9px] font-bold text-indigo-400">
-                            {ex.setsData ? Math.max(...ex.setsData.map(s => s.weight)) : ex.weight}kg
-                          </span>
+                        <span className="font-mono text-[11px] text-[#78716C] shrink-0">
+                          {tpl.exercises.length} 動作 · {templateSetCount(tpl)} 組
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#57534E] truncate mt-0.5">
+                        {tpl.exercises.map((e) => displayName(e.name)).join(' · ')}
+                      </p>
+                    </button>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openFromTemplate(tpl)}
+                        className="px-2 py-1 bg-[#171717] text-[#F5F5F1] rounded text-[11px] font-semibold"
+                      >
+                        套用
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openTemplateEditor(tpl)}
+                        className="px-2 py-1 border border-[#CFCBC0] bg-[#FAF9F6] text-[#57534E] hover:text-[#171717] rounded text-[11px]"
+                      >
+                        改範本
+                      </button>
+                      {confirmingTemplateId === tpl.id ? (
+                        <button
+                          type="button"
+                          onClick={() => deleteTemplate(tpl.id)}
+                          className="px-2 py-1 bg-[#9F2F2D] text-[#F5F5F1] rounded text-[11px] font-semibold"
+                        >
+                          確定
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmingTemplateId(tpl.id)}
+                          className="p-1 text-[#78716C] hover:text-[#9F2F2D]"
+                          aria-label="Delete template"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ALL WORKOUT HISTORY VIEW */}
+      {trainPane === 'week' && (
+        <div className="space-y-2.5">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-[#78716C] absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="搜尋課表名稱或動作（例如：Chest / Bench / RDL）..."
+              value={historySearch}
+              onChange={(e) => setHistorySearch(e.target.value)}
+              className="w-full pl-8 pr-7 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] focus:border-[#171717] rounded text-xs outline-none"
+            />
+            {historySearch && (
+              <button
+                type="button"
+                onClick={() => setHistorySearch('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-[#78716C]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {sortedHistoryWorkouts.length === 0 ? (
+            <p className="py-10 text-center text-xs text-[#78716C] border border-dashed border-[#CFCBC0] rounded">
+              找不到相符的訓練紀錄
+            </p>
+          ) : (
+            <div className="divide-y divide-[#DCDAD2] border-t border-b border-[#DCDAD2]">
+              {sortedHistoryWorkouts.map((session) => {
+                const stats = calculateTotalStats(session);
+                const isConfirming = confirmingCardId === session.id;
+                const dStr = getLocalDateString(new Date(session.date));
+
+                return (
+                  <div key={session.id} className="py-2.5 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openSession(session)}
+                        className="flex items-baseline gap-2 min-w-0 flex-1 text-left group"
+                      >
+                        <span className="font-mono text-xs text-[#57534E] shrink-0">{dStr}</span>
+                        <span className="text-sm font-bold text-[#171717] group-hover:underline truncate">
+                          {session.name}
+                        </span>
+                      </button>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const updatedSession = {
+                              ...session,
+                              includeInNetCalories: session.includeInNetCalories === false,
+                            };
+                            setWorkouts((prev) =>
+                              prev.map((w) => (w.id === session.id ? updatedSession : w))
+                            );
+                          }}
+                          className={`font-mono text-[10px] px-1.5 py-0.5 rounded-sm border ${
+                            session.includeInNetCalories !== false
+                              ? 'bg-[#171717] text-[#F5F5F1] border-[#171717]'
+                              : 'bg-[#FAF9F6] text-[#78716C] border-[#CFCBC0]'
+                          }`}
+                          title="切換是否計入當日淨熱量"
+                        >
+                          {session.totalCaloriesBurned} kcal
+                        </button>
+
+                        {isConfirming ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmingCardId(null)}
+                              className="px-2 py-0.5 text-[11px] border border-[#CFCBC0] rounded text-[#57534E]"
+                            >
+                              取消
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteWorkout(session.id)}
+                              className="px-2 py-0.5 text-[11px] font-semibold bg-[#9F2F2D] text-[#F5F5F1] rounded"
+                            >
+                              確定
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyWorkout(session)}
+                              className="p-1 text-[#57534E] hover:text-[#171717]"
+                              title="複製到新訓練"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmingCardId(session.id)}
+                              className="p-1 text-[#78716C] hover:text-[#9F2F2D]"
+                              title="刪除"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openSession(session)}
+                              className="px-2 py-0.5 border border-[#CFCBC0] bg-[#FAF9F6] hover:border-[#171717] rounded text-[11px] font-medium"
+                            >
+                              詳情
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
-                  ))}
-                </div>
-                
-                {session.exercises.length > 3 && (
-                  <div className="flex items-center justify-center space-x-2 pt-1">
-                    <div className="h-px flex-1 bg-slate-50"></div>
-                    <p className="text-[9px] font-black text-slate-300 uppercase tracking-widest">+{session.exercises.length - 3} more drills</p>
-                    <div className="h-px flex-1 bg-slate-50"></div>
+
+                    <div className="flex items-baseline justify-between gap-2 text-xs text-[#57534E]">
+                      <p className="truncate flex-1">
+                        {session.exercises
+                          .map((ex) => {
+                            if (ex.type !== 'strength') return `${displayName(ex.name)} (${ex.duration}m)`;
+                            const maxW = ex.setsData?.length
+                              ? Math.max(...ex.setsData.map((s) => s.weight || 0))
+                              : ex.weight || 0;
+                            const cnt = ex.setsData?.length || ex.sets || 0;
+                            return `${displayName(ex.name)} (${cnt}組${maxW > 0 ? `·${maxW}kg` : ''})`;
+                          })
+                          .join(' · ')}
+                      </p>
+                      {stats.sets > 0 && (
+                        <span className="font-mono text-[11px] text-[#78716C] shrink-0">
+                          {stats.sets}組 · {stats.volume.toLocaleString()}kg
+                        </span>
+                      )}
+                    </div>
                   </div>
-                )}
-              </div>
-              
-              <div className="mt-6 pt-5 border-t border-slate-50 flex justify-between items-center">
-                <div className="flex flex-col gap-1.5">
-                  <button 
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const updatedSession = { ...session, includeInNetCalories: session.includeInNetCalories === false };
-                      setWorkouts(prev => prev.map(w => w.id === session.id ? updatedSession : w));
-                    }}
-                    className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl transition-all border ${
-                      session.includeInNetCalories !== false 
-                        ? 'bg-rose-50 text-rose-600 border-rose-100 shadow-sm' 
-                        : 'bg-slate-50 text-slate-400 border-slate-100 opacity-60 hover:opacity-100'
-                    }`}
-                    title={session.includeInNetCalories !== false ? "Included in Net Calories" : "Excluded from Net Calories"}
-                  >
-                    <Flame className={`w-3.5 h-3.5 ${session.includeInNetCalories !== false ? 'animate-pulse' : ''}`} />
-                    <span className="font-black text-xs uppercase tracking-tighter">
-                      {session.totalCaloriesBurned} <span className="opacity-40 ml-0.5">kcal</span>
-                    </span>
-                    <div className={`w-1.5 h-1.5 rounded-full ${session.includeInNetCalories !== false ? 'bg-rose-500' : 'bg-slate-300'}`} />
-                  </button>
-                  
-                  {calculateTotalStats(session).sets > 0 && (
-                    <div className="flex items-center space-x-3 px-1">
-                      <div className="flex items-center space-x-1">
-                        <Layers className="w-2.5 h-2.5 text-slate-300" />
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-tighter">
-                          {calculateTotalStats(session).sets} <span className="opacity-40">Sets</span>
-                        </span>
-                      </div>
-                      <div className="flex items-center space-x-1">
-                        <TrendingUp className="w-2.5 h-2.5 text-slate-300" />
-                        <span className="text-[9px] font-black text-slate-400 uppercase tracking-tighter">
-                          {calculateTotalStats(session).volume.toLocaleString()} <span className="opacity-40">kg</span>
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-                <div className="flex items-center space-x-1">
-                  {isConfirming ? (
-                    <div className="flex items-center space-x-2 animate-in slide-in-from-right-2">
-                       <button 
-                        onClick={(e) => { e.stopPropagation(); setConfirmingCardId(null); }}
-                        className="text-[10px] font-black uppercase tracking-widest text-slate-400 px-2 py-1 hover:bg-slate-50 rounded-lg"
-                       >
-                         Cancel
-                       </button>
-                       <button 
-                        onClick={(e) => { e.stopPropagation(); handleDeleteWorkout(session.id); }}
-                        className="bg-rose-600 text-white text-[10px] font-black uppercase tracking-widest px-3 py-1.5 rounded-lg shadow-lg shadow-rose-100"
-                       >
-                         Confirm
-                       </button>
-                    </div>
-                  ) : (
-                    <>
-                      <button 
-                        onClick={(e) => { e.stopPropagation(); handleCopyWorkout(session); }}
-                        className="p-2 text-slate-300 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all"
-                        title="Copy to New Session"
-                      >
-                        <Copy className="w-4 h-4" />
-                      </button>
-                      <button 
-                        onClick={(e) => { e.stopPropagation(); setConfirmingCardId(session.id); }}
-                        className="p-2 text-slate-300 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-all"
-                        title="Delete Protocol"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                      <button 
-                        onClick={(e) => { 
-                        e.stopPropagation(); 
-                        const d = getLocalDateString(new Date(session.date));
-                        setEditingWorkoutId(session.id); 
-                        setEditingTemplateId(null); 
-                        setSessionName(session.name); 
-                        setExercises(session.exercises); 
-                        setSessionDate(d); 
-                        setSelectedDate(d);
-                        setIncludeInNetCalories(session.includeInNetCalories !== false); 
-                        resetSelection(); 
-                        setIsDeleting(false); 
-                        setShowAddModal(true); 
-                      }} 
-                        className="text-indigo-600 font-black text-[10px] uppercase tracking-widest px-3 py-1.5 hover:bg-indigo-50 rounded-lg transition-all"
-                      >
-                        Details
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
+                );
+              })}
             </div>
-          );
-        })}
-        {workouts.length === 0 && (
-          <div className="col-span-full py-20 flex flex-col items-center justify-center text-slate-300 space-y-4 border-2 border-dashed border-slate-100 rounded-[3rem]">
-            <Dumbbell className="w-12 h-12 opacity-10" />
-            <p className="font-black uppercase tracking-widest text-xs italic">No operational data recorded</p>
-          </div>
-        )}
-      </div>
-      </div>
+          )}
+        </div>
       )}
 
+      {/* SESSION & TEMPLATE EDITOR MODAL (SCHEME C COMPACT LOGBOOK) */}
       {showAddModal && (
-        <div className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center p-3 sm:p-4 bg-slate-900/80 backdrop-blur-md">
-          <div className="bg-white rounded-[1.5rem] sm:rounded-[2.5rem] w-full max-w-5xl p-3 sm:p-6 md:p-10 shadow-2xl max-h-[92vh] overflow-y-auto overflow-x-hidden custom-scrollbar pb-28">
-            <div className="flex justify-between items-center mb-8 sticky top-0 bg-white pb-6 z-10 border-b border-slate-50">
-              <div>
-                <h2 className="text-2xl font-black text-slate-800 tracking-tight uppercase">{editingTemplateId ? 'Protocol template' : editingWorkoutId ? 'Edit Protocol' : 'New Protocol'}</h2>
-                <p className="text-[10px] font-black text-indigo-400 uppercase tracking-widest">{editingTemplateId ? 'Saved moves and sets. Use copies them into a new day.' : editingWorkoutId ? 'Updating Archive' : 'Defining Strategy'}</p>
-              </div>
-              <button onClick={closeEditor} className="p-3 hover:bg-slate-100 rounded-full transition-colors"><X className="w-6 h-6 text-slate-400" /></button>
-            </div>
-            
-            <div className="space-y-10">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="space-y-2">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">{editingTemplateId ? 'Template name' : 'Session Identity'}</label>
-                  <input type="text" className="w-full p-5 bg-slate-50 border border-slate-100 rounded-2xl font-black text-lg outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/10 transition-all" placeholder="e.g. Chest day" value={sessionName} onChange={e => { setSessionName(e.target.value); setPendingTemplateOverwrite(null); }} />
-                  {!editingTemplateId && !editingWorkoutId && templates.length > 0 && (
-                    <select
-                      className="w-full p-4 bg-white border border-indigo-100 rounded-2xl font-bold text-sm text-slate-700 outline-none"
-                      value=""
-                      onChange={e => {
-                        const tpl = templates.find(t => t.id === e.target.value);
-                        if (!tpl) return;
-                        setSessionName(tpl.name);
-                        setExercises(cloneExercises(tpl.exercises));
-                      }}
-                    >
-                      <option value="">或者從 template 抄一次</option>
-                      {templates.map(tpl => (
-                        <option key={tpl.id} value={tpl.id}>{tpl.name}</option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-                {!editingTemplateId && (
-                <div className="space-y-2">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Protocol Date</label>
-                  <input type="date" className="w-full p-5 bg-slate-50 border border-slate-100 rounded-2xl font-black text-lg outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500/10 transition-all" value={sessionDate} onChange={e => { setSessionDate(e.target.value); setSelectedDate(e.target.value); }} />
-                </div>
-                )}
-              </div>
-
-              <div className="space-y-6">
-                <div className="flex items-center justify-between px-1">
-                  <h3 className="font-black text-xs uppercase tracking-widest text-slate-800">Operational Drills ({exercises.length})</h3>
-                </div>
-                
-                <div className="space-y-4">
-                  {exercises.map((ex, index) => (
-                    <div key={ex.id} className="bg-white border border-slate-100 rounded-[2rem] p-4 sm:p-6 relative group transition-all hover:border-indigo-100 hover:shadow-sm overflow-visible">
-                      {/* Mobile-first: full-width name so long titles are not clipped */}
-                      <div className="mb-5 space-y-3">
-                        <div className="flex items-start gap-2">
-                          <div className="flex flex-col items-center shrink-0 pt-0.5">
-                            <button 
-                              onClick={() => moveExercise(index, 'up')}
-                              disabled={index === 0}
-                              className={`p-1 rounded-md transition-colors ${index === 0 ? 'text-slate-100 cursor-not-allowed' : 'text-slate-300 hover:text-indigo-600 hover:bg-slate-50'}`}
-                              aria-label="Move up"
-                            >
-                              <ChevronUp className="w-4 h-4" />
-                            </button>
-                            <span className="w-7 h-7 rounded-lg bg-slate-900 text-white flex items-center justify-center text-[10px] font-black">{index + 1}</span>
-                            <button 
-                              onClick={() => moveExercise(index, 'down')}
-                              disabled={index === exercises.length - 1}
-                              className={`p-1 rounded-md transition-colors ${index === exercises.length - 1 ? 'text-slate-100 cursor-not-allowed' : 'text-slate-300 hover:text-indigo-600 hover:bg-slate-50'}`}
-                              aria-label="Move down"
-                            >
-                              <ChevronDown className="w-4 h-4" />
-                            </button>
-                          </div>
-                          <div className="flex-1 min-w-0 space-y-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Exercise name</label>
-                              <div className="flex items-center shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => saveExerciseToLibrary(ex)}
-                                  className="p-2 text-slate-300 hover:text-indigo-600 transition-colors"
-                                  title="Save name to my exercise list"
-                                >
-                                  <BookOpen className="w-5 h-5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setExercises(prev => prev.filter(e => e.id !== ex.id))}
-                                  className="p-2 text-slate-300 hover:text-rose-500 transition-colors"
-                                  title="Remove exercise"
-                                >
-                                  <Trash2 className="w-5 h-5" />
-                                </button>
-                              </div>
-                            </div>
-                            <textarea
-                              rows={2}
-                              inputMode="text"
-                              autoComplete="off"
-                              autoCorrect="off"
-                              spellCheck={false}
-                              className="w-full min-h-[3.25rem] text-[15px] sm:text-base leading-snug font-bold text-slate-800 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500/25 focus:bg-white focus:border-indigo-300 resize-y break-words whitespace-pre-wrap"
-                              value={ex.name}
-                              onChange={e => renameExerciseInSession(ex.id, e.target.value)}
-                              onBlur={() => commitExerciseName(ex.id)}
-                              placeholder="e.g. Cable Face Pull"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                      
-                       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                        <div className="lg:col-span-7">
-                           {ex.type === 'strength' ? (
-                            <div className="space-y-4">
-                              <div className="flex items-center justify-between mb-2">
-                                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Set Protocol</span>
-                                <button 
-                                  onClick={() => {
-                                    const newSet: ExerciseSet = { id: Math.random().toString(36).substr(2, 9), reps: ex.setsData?.[ex.setsData.length-1]?.reps || 10, weight: ex.setsData?.[ex.setsData.length-1]?.weight || 0 };
-                                    updateExercise(ex.id, { setsData: [...(ex.setsData || []), newSet] });
-                                  }}
-                                  className="text-[10px] font-black text-indigo-600 uppercase tracking-widest flex items-center space-x-1 hover:text-indigo-700"
-                                >
-                                  <Plus className="w-3 h-3" />
-                                  <span>Add Set</span>
-                                </button>
-                              </div>
-                              
-                              <div className="space-y-2">
-                                {ex.setsData?.map((set, sIndex) => (
-                                  <div key={set.id} className="flex items-center space-x-3 animate-in fade-in slide-in-from-left-2 duration-200">
-                                    <div className="w-6 h-6 rounded-full bg-slate-100 flex items-center justify-center text-[10px] font-black text-slate-400">{sIndex + 1}</div>
-                                    <div className="flex-1 grid grid-cols-2 gap-3">
-                                      <div className="relative">
-                                        <input 
-                                          type="number" 
-                                          className="w-full bg-slate-50 border border-slate-100 rounded-xl px-4 py-2 font-black text-sm outline-none focus:border-indigo-500 focus:bg-white transition-all"
-                                          value={set.reps}
-                                          onFocus={e => e.target.select()}
-                                          onChange={e => {
-                                            const newSets = [...(ex.setsData || [])];
-                                            newSets[sIndex] = { ...set, reps: Number(e.target.value) };
-                                            updateExercise(ex.id, { setsData: newSets });
-                                          }}
-                                        />
-                                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[8px] font-black text-slate-300 uppercase">Reps</span>
-                                      </div>
-                                      <div className="relative">
-                                        <input 
-                                          type="number" 
-                                          step="0.5"
-                                          className="w-full bg-indigo-50/30 border border-indigo-100/50 rounded-xl px-4 py-2 font-black text-sm outline-none focus:border-indigo-500 focus:bg-white transition-all text-indigo-600"
-                                          value={set.weight}
-                                          onFocus={e => e.target.select()}
-                                          onChange={e => {
-                                            const newSets = [...(ex.setsData || [])];
-                                            newSets[sIndex] = { ...set, weight: Number(e.target.value) };
-                                            updateExercise(ex.id, { setsData: newSets });
-                                          }}
-                                        />
-                                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[8px] font-black text-indigo-300 uppercase">kg</span>
-                                      </div>
-                                    </div>
-                                    <button 
-                                      onClick={() => {
-                                        if ((ex.setsData?.length || 0) <= 1) return;
-                                        updateExercise(ex.id, { setsData: ex.setsData?.filter(s => s.id !== set.id) });
-                                      }}
-                                      className="p-2 text-slate-200 hover:text-rose-500 transition-colors"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                ))}
-                              </div>
-
-                              {/* Historical Intelligence */}
-                              {getHistoricalData(ex.name).length > 0 && (
-                                <div className="mt-6 pt-6 border-t border-slate-50">
-                                  <div className="flex items-center space-x-2 mb-3">
-                                    <BrainCircuit className="w-3 h-3 text-indigo-500" />
-                                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Historical Intelligence</span>
-                                  </div>
-                                  <div className="grid grid-cols-3 gap-2">
-                                    {getHistoricalData(ex.name).map((h, i) => (
-                                      <div key={i} className="bg-slate-50/50 rounded-xl p-2 border border-slate-100">
-                                        <p className="text-[8px] font-black text-slate-400 uppercase mb-1">{h.date}</p>
-                                        <div className="space-y-0.5">
-                                          {h.sets.slice(0, 4).map((s, si) => (
-                                            <p key={si} className="text-[9px] font-bold text-slate-600">
-                                              {s.reps} <span className="text-[7px] text-slate-400">x</span> {s.weight}kg
-                                            </p>
-                                          ))}
-                                          {h.sets.length > 4 && <p className="text-[7px] text-slate-300 font-bold">+{h.sets.length - 4} more</p>}
-                                        </div>
-                                      </div>
-                                    ))}
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          ) : (
-                            <div className="grid grid-cols-2 gap-4">
-                              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100 shadow-inner">
-                                <span className="block text-[8px] font-black text-slate-400 uppercase tracking-widest mb-1">Duration (Min)</span>
-                                <input type="number" className="w-full bg-transparent font-black text-xl outline-none" value={ex.duration === 0 ? '' : ex.duration} onFocus={e => e.target.select()} onChange={e => updateExercise(ex.id, { duration: e.target.value === '' ? 0 : Number(e.target.value) })} />
-                              </div>
-                              <div className="p-4 bg-rose-50 rounded-2xl border border-rose-100 shadow-inner">
-                                <span className="block text-[8px] font-black text-rose-400 uppercase tracking-widest mb-1">Est. Burn (kcal)</span>
-                                <input type="number" className="w-full bg-transparent font-black text-xl outline-none text-rose-600" value={ex.caloriesBurned === 0 ? '' : ex.caloriesBurned} onFocus={e => e.target.select()} onChange={e => updateExercise(ex.id, { caloriesBurned: e.target.value === '' ? 0 : Number(e.target.value) })} />
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                        <div className="lg:col-span-5 relative">
-                          <div className="h-full bg-slate-50 rounded-2xl border border-slate-100 p-4 shadow-inner flex flex-col group/remark focus-within:bg-white focus-within:ring-2 focus-within:ring-indigo-500/10 transition-all">
-                            <div className="flex items-center space-x-2 mb-2">
-                              <MessageSquare className="w-3 h-3 text-slate-300" />
-                              <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Architect Remark</span>
-                            </div>
-                            <textarea 
-                              className="flex-1 w-full bg-transparent font-bold text-xs outline-none text-slate-600 resize-none min-h-[40px]"
-                              placeholder="Notes on form, intensity, or physiological response..."
-                              value={ex.remark || ''}
-                              onChange={e => updateExercise(ex.id, { remark: e.target.value })}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                  {exercises.length === 0 && (
-                    <div className="py-10 text-center bg-slate-50 rounded-[2rem] border border-dashed border-slate-200">
-                      <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Drill stack is empty</p>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Dynamic Buffet Exercise Selector */}
-              <div className="bg-slate-50 rounded-[2.5rem] p-6 md:p-8 border border-slate-100 space-y-6">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                  <div className="flex items-center space-x-3">
-                    <div className="p-2 bg-indigo-600 text-white rounded-xl shadow-lg"><Zap className="w-4 h-4" /></div>
-                    <h3 className="font-black text-xs uppercase tracking-widest">Exercise Buffet</h3>
-                  </div>
-                  
-                  {selectionView !== 'type' && (
-                    <button 
-                      onClick={() => {
-                        if (selectionView === 'exercise') setSelectionView(selectedType === 'strength' ? 'equipment' : 'muscle');
-                        else if (selectionView === 'equipment') setSelectionView('muscle');
-                        else if (selectionView === 'muscle') setSelectionView('type');
-                      }}
-                      className="flex items-center space-x-1 text-[10px] font-black text-indigo-600 uppercase tracking-widest hover:text-indigo-700 transition-colors"
-                    >
-                      <ChevronLeftIcon className="w-3 h-3" />
-                      <span>Back</span>
-                    </button>
-                  )}
-                </div>
-
-                {selectionView === 'type' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <button onClick={() => { setSelectedType('strength'); setSelectionView('muscle'); }} className="p-8 bg-white border border-slate-100 rounded-[2rem] active:border-indigo-500 transition-colors">
-                      <Dumbbell className="w-10 h-10 text-slate-300 group-hover:text-indigo-600 mb-4 mx-auto" />
-                      <p className="text-center font-black uppercase text-xs tracking-widest">Strength</p>
-                    </button>
-                    <button onClick={() => { setSelectedType('cardio'); setSelectionView('muscle'); }} className="p-8 bg-white border border-slate-100 rounded-[2rem] active:border-rose-500 transition-colors">
-                      <Activity className="w-10 h-10 text-slate-300 group-hover:text-rose-600 mb-4 mx-auto" />
-                      <p className="text-center font-black uppercase text-xs tracking-widest">Cardio</p>
-                    </button>
-                    <button onClick={() => { setSelectedType('sport'); setSelectionView('muscle'); }} className="p-8 bg-white border border-slate-100 rounded-[2rem] active:border-amber-500 transition-colors">
-                      <Target className="w-10 h-10 text-slate-300 group-hover:text-amber-600 mb-4 mx-auto" />
-                      <p className="text-center font-black uppercase text-xs tracking-widest">Sport</p>
-                    </button>
-                  </div>
-                )}
-
-                {selectionView === 'muscle' && (
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3 animate-in slide-in-from-right-4 duration-300">
-                    {categories.map(muscle => (
-                      <button key={muscle} onClick={() => { setSelectedMuscle(muscle); setSelectionView(selectedType === 'strength' ? 'equipment' : 'exercise'); }} className="p-5 bg-white border border-slate-100 rounded-2xl hover:border-indigo-600 hover:shadow-md transition-all text-[10px] font-black uppercase text-center group">
-                        <span className="text-slate-500 group-hover:text-indigo-600">{muscle}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {selectionView === 'equipment' && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 animate-in slide-in-from-right-4 duration-300">
-                    {[
-                      { id: 'All', icon: <Search className="w-8 h-8" /> },
-                      { id: 'Machine', icon: <Layers className="w-8 h-8" /> },
-                      { id: 'Cable', icon: <Link2 className="w-8 h-8" /> },
-                      { id: 'Free Weight', icon: <Dumbbell className="w-8 h-8" /> },
-                      { id: 'Bodyweight', icon: <Activity className="w-8 h-8" /> },
-                    ].map(eq => (
-                      <button key={eq.id} onClick={() => { setSelectedEquipment(eq.id as any); setSelectionView('exercise'); }} className="p-6 bg-white border border-slate-100 rounded-[2rem] hover:border-indigo-500 hover:shadow-xl hover:-translate-y-1 transition-all group">
-                        <div className="text-slate-300 group-hover:text-indigo-600 mb-4 flex justify-center">{eq.icon}</div>
-                        <p className="text-center font-black uppercase text-xs tracking-widest">{eq.id}</p>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {selectionView === 'exercise' && (
-                  <div className="space-y-6 animate-in slide-in-from-right-4 duration-300">
-                    <div className="flex flex-col sm:flex-row gap-4 items-center">
-                      <div className="relative flex-1 w-full">
-                        <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 w-4 h-4" />
-                        <input 
-                          type="text" 
-                          placeholder={`Search ${selectedMuscle} ${selectedEquipment || ''} drills...`}
-                          className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/10 transition-all font-bold text-xs"
-                          value={searchQuery}
-                          onChange={e => setSearchQuery(e.target.value)}
-                        />
-                      </div>
-                      {selectedEquipment && (
-                        <div className="bg-indigo-50 text-indigo-600 px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest border border-indigo-100 whitespace-nowrap">
-                          Filtering: {selectedEquipment}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="bg-white border border-dashed border-indigo-200 rounded-2xl p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
-                      <div className="flex-1">
-                        <label className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">Add custom exercise name</label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Hip Thrust (Smith) / RDL / Cable Y-Raise..."
-                          className="w-full mt-1 p-3 bg-slate-50 border border-slate-200 rounded-xl font-bold text-sm outline-none focus:ring-2 focus:ring-indigo-500/20"
-                          value={customNameDraft}
-                          onChange={e => setCustomNameDraft(e.target.value)}
-                          onKeyDown={e => { if (e.key === 'Enter') addCustomAndUse(); }}
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={addCustomAndUse}
-                        disabled={!customNameDraft.trim()}
-                        className="px-5 py-3 bg-indigo-600 text-white rounded-xl font-black text-xs uppercase tracking-widest disabled:opacity-40"
-                      >
-                        Add & Use
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-60 overflow-y-auto custom-scrollbar p-1">
-                      {filteredExercises.length > 0 ? filteredExercises.map(ex => (
-                        <button key={ex.name + (ex.subMuscle || '')} onClick={() => addExercise(ex.type, ex.name, ex.videoUrl)} className="flex items-center justify-between p-4 bg-white border border-slate-100 rounded-xl hover:border-indigo-600 hover:shadow-sm group text-left">
-                          <div className="flex-1 min-w-0 pr-2">
-                            <p className="text-[11px] font-black text-slate-800 uppercase tracking-tight truncate group-hover:text-indigo-600 transition-colors">{ex.name}</p>
-                            <p className="text-[8px] font-bold text-slate-300 uppercase mt-0.5">{ex.subMuscle}{ex.equipmentType ? ` · ${ex.equipmentType}` : ''}</p>
-                          </div>
-                          <Plus className="w-3.5 h-3.5 text-slate-200 group-hover:text-indigo-600 transition-colors flex-shrink-0" />
-                        </button>
-                      )) : (
-                        <div className="col-span-full py-10 text-center text-slate-300 italic font-bold text-xs">
-                          No matches. Type a custom name above and tap Add & Use.
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-              
-              {!editingTemplateId && (
-              <div className="flex items-center justify-between p-6 bg-slate-50 border border-slate-100 rounded-[2rem]">
-                <div className="flex items-center space-x-3">
-                  <div className={`p-2 rounded-xl ${includeInNetCalories ? 'bg-emerald-100 text-emerald-600' : 'bg-slate-200 text-slate-500'}`}>
-                    <Target className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-black text-slate-800 uppercase tracking-tight">Net Calorie Integration</h4>
-                    <p className="text-[10px] font-bold text-slate-400 uppercase">Include this burn in daily balance calculations</p>
-                  </div>
-                </div>
-                <button 
-                  onClick={() => setIncludeInNetCalories(!includeInNetCalories)}
-                  className={`relative inline-flex h-8 w-14 items-center rounded-full transition-colors focus:outline-none ${includeInNetCalories ? 'bg-indigo-600' : 'bg-slate-300'}`}
+        <div className="fixed inset-0 z-[300] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-[#F5F5F1] text-[#171717] w-full max-w-3xl sm:border sm:border-[#171717] sm:rounded-md h-[94vh] sm:h-auto sm:max-h-[90vh] flex flex-col overflow-hidden">
+            {/* Sticky Modal Header */}
+            <div className="px-3.5 py-2.5 border-b border-[#171717] bg-[#F5F5F1] flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={closeEditor}
+                  className="p-1 -ml-1 text-[#57534E] hover:text-[#171717]"
+                  aria-label="Close"
                 >
-                  <span className={`inline-block h-6 w-6 transform rounded-full bg-white transition-transform ${includeInNetCalories ? 'translate-x-7' : 'translate-x-1'}`} />
+                  <X className="w-4 h-4" />
+                </button>
+                <h2 className="text-sm font-bold tracking-tight truncate">
+                  {editingTemplateId
+                    ? editingTemplateId === 'new'
+                      ? '新增訓練範本'
+                      : '編輯訓練範本'
+                    : editingWorkoutId
+                    ? '編輯訓練紀錄'
+                    : '新增訓練紀錄'}
+                </h2>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {!editingTemplateId && (
+                  <button
+                    type="button"
+                    onClick={() => saveCurrentAsTemplate(false)}
+                    disabled={!sessionName.trim() || exercises.length === 0}
+                    className="px-2.5 py-1 border border-[#CFCBC0] bg-[#FAF9F6] rounded text-xs font-medium text-[#171717] disabled:opacity-40"
+                  >
+                    存為範本
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    editingTemplateId ? saveCurrentAsTemplate(true) : handleLogWorkout()
+                  }
+                  disabled={!sessionName.trim() || exercises.length === 0}
+                  className="px-3 py-1 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold disabled:opacity-40"
+                >
+                  {editingTemplateId ? '儲存範本' : '儲存訓練'}
                 </button>
               </div>
-              )}
+            </div>
 
+            {/* Scrollable Editor Body */}
+            <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-4">
               {pendingTemplateOverwrite && (
-                <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 space-y-3">
-                  <p className="text-sm font-bold text-amber-950">
-                    已經有 template 叫「{pendingTemplateOverwrite.name}」。未撳確定就唔會改。確定覆寫會取代舊嘅動作同組數。
+                <div className="p-3 border border-[#171717] bg-[#FAF9F6] rounded space-y-2">
+                  <p className="text-xs font-semibold text-[#171717]">
+                    已有同名範本「{pendingTemplateOverwrite.name}」，確定覆寫舊動作及組數？
                   </p>
-                  <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="flex gap-2">
                     <button
                       type="button"
                       onClick={() => setPendingTemplateOverwrite(null)}
-                      className="flex-1 py-3 rounded-xl bg-white border border-amber-200 text-slate-700 font-black text-xs uppercase tracking-widest"
+                      className="flex-1 py-1.5 border border-[#CFCBC0] bg-[#F5F5F1] rounded text-xs font-medium"
                     >
                       取消
                     </button>
                     <button
                       type="button"
-                      onClick={() => saveCurrentAsTemplate(pendingTemplateOverwrite.closeAfter, true)}
-                      className="flex-1 py-3 rounded-xl bg-amber-600 text-white font-black text-xs uppercase tracking-widest"
+                      onClick={() =>
+                        saveCurrentAsTemplate(pendingTemplateOverwrite.closeAfter, true)
+                      }
+                      className="flex-1 py-1.5 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold"
                     >
                       確定覆寫
                     </button>
                   </div>
                 </div>
               )}
-              {!pendingTemplateOverwrite && (
-              <div className="flex flex-col sm:flex-row gap-4">
-                {editingWorkoutId && !editingTemplateId && (
-                  <button 
-                    onClick={() => setIsDeleting(!isDeleting)} 
-                    className={`p-6 rounded-[2rem] border transition-all ${isDeleting ? 'bg-rose-600 border-rose-600 text-white' : 'bg-white border-slate-100 text-slate-300 hover:text-rose-500'}`}
-                  >
-                    <Trash2 className="w-6 h-6" />
-                  </button>
+
+              {templateNotice && (
+                <div className="px-2.5 py-1.5 bg-[#EDF3EC] border border-[#B8D4BC] text-[#2E5A36] rounded text-xs font-medium">
+                  {templateNotice}
+                </div>
+              )}
+
+              {/* Session Name / Date / Quick Template Load */}
+              <div className="grid grid-cols-12 gap-2 pb-2.5 border-b border-[#DCDAD2]">
+                <div className={editingTemplateId ? 'col-span-12' : 'col-span-7'}>
+                  <label className="block text-[11px] text-[#57534E] mb-0.5">
+                    {editingTemplateId ? '範本名稱' : '課表名稱'}
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="例如：Push A / Leg Day"
+                    value={sessionName}
+                    onChange={(e) => {
+                      setSessionName(e.target.value);
+                      setPendingTemplateOverwrite(null);
+                    }}
+                    className="w-full px-2 py-1 bg-[#FAF9F6] border border-[#CFCBC0] focus:border-[#171717] rounded text-sm font-semibold outline-none"
+                  />
+                </div>
+
+                {!editingTemplateId && (
+                  <div className="col-span-5">
+                    <label className="block text-[11px] text-[#57534E] mb-0.5">訓練日期</label>
+                    <input
+                      type="date"
+                      value={sessionDate}
+                      onChange={(e) => {
+                        setSessionDate(e.target.value);
+                        setSelectedDate(e.target.value);
+                      }}
+                      className="w-full px-2 py-1 bg-[#FAF9F6] border border-[#CFCBC0] focus:border-[#171717] rounded font-mono text-xs outline-none"
+                    />
+                  </div>
                 )}
-                {isDeleting && !editingTemplateId ? (
-                  <button 
-                    onClick={() => editingWorkoutId && handleDeleteWorkout(editingWorkoutId)}
-                    className="flex-1 py-6 bg-rose-600 text-white rounded-[2rem] font-black text-xl shadow-xl animate-in zoom-in-95 uppercase tracking-widest"
-                  >
-                    Confirm Termination
-                  </button>
-                ) : (
-                  <>
-                    {!editingTemplateId && (
-                      <button
-                        type="button"
-                        onClick={() => saveCurrentAsTemplate(false)}
-                        disabled={!sessionName.trim() || exercises.length === 0}
-                        className="sm:w-56 py-6 bg-white border border-slate-200 text-slate-700 rounded-[2rem] font-black text-sm shadow-sm disabled:opacity-40 uppercase tracking-widest"
-                      >
-                        Save as template
-                      </button>
-                    )}
-                    <button 
-                      onClick={() => editingTemplateId ? saveCurrentAsTemplate(true) : handleLogWorkout()} 
-                      disabled={!sessionName.trim() || exercises.length === 0}
-                      className="flex-1 py-6 bg-indigo-600 text-white rounded-[2rem] font-black text-xl shadow-xl shadow-indigo-100 hover:bg-indigo-700 transition-all disabled:opacity-50 disabled:shadow-none uppercase tracking-widest"
+
+                {!editingTemplateId && !editingWorkoutId && templates.length > 0 && (
+                  <div className="col-span-12">
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        const tpl = templates.find((t) => t.id === e.target.value);
+                        if (!tpl) return;
+                        setSessionName(tpl.name);
+                        setExercises(cloneExercises(tpl.exercises));
+                      }}
+                      className="w-full px-2.5 py-1.5 bg-[#ECEBE4] border border-[#CFCBC0] rounded text-xs font-medium text-[#171717] outline-none"
                     >
-                      {editingTemplateId ? 'Save template' : editingWorkoutId ? 'Update Operational Data' : 'Commit Training Protocol'}
-                    </button>
-                  </>
+                      <option value="">從已儲存範本快速套用動作...</option>
+                      {templates.map((tpl) => (
+                        <option key={tpl.id} value={tpl.id}>
+                          {tpl.name}（{tpl.exercises.length} 動作 · {templateSetCount(tpl)} 組）
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 )}
               </div>
+
+              {/* Exercises Compact Set Table List */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-[#171717]">
+                    訓練動作（{exercises.length}）
+                  </span>
+                  {exercises.length > 0 && (
+                    <span className="font-mono text-[11px] text-[#78716C]">
+                      點「上次參考」可一鍵帶入重量及次數
+                    </span>
+                  )}
+                </div>
+
+                {exercises.length === 0 ? (
+                  <div className="py-6 text-center border border-dashed border-[#CFCBC0] rounded bg-[#FAF9F6] text-xs text-[#78716C]">
+                    尚未加入動作，請從下方動作庫點選或輸入自訂動作。
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {exercises.map((ex, index) => {
+                      const hist = ex.type === 'strength' ? getHistoricalData(ex.name) : [];
+                      const lastRecord = hist[0];
+                      const inCustomLib = customExercises.some(
+                        (c) => c.name.toLowerCase() === ex.name.trim().toLowerCase()
+                      );
+
+                      return (
+                        <div
+                          key={ex.id}
+                          className="border border-[#CFCBC0] bg-[#FAF9F6] rounded p-2.5 space-y-2"
+                        >
+                          {/* Exercise Title & Controls */}
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono text-xs font-bold text-[#78716C] shrink-0">
+                              {String(index + 1).padStart(2, '0')}
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="text"
+                              autoComplete="off"
+                              autoCorrect="off"
+                              spellCheck={false}
+                              value={ex.name}
+                              onChange={(e) => renameExerciseInSession(ex.id, e.target.value)}
+                              onBlur={() => commitExerciseName(ex.id)}
+                              placeholder="動作名稱"
+                              className="flex-1 min-w-0 bg-transparent border-b border-transparent focus:border-[#171717] py-0.5 text-[13px] font-bold text-[#171717] outline-none"
+                            />
+
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => moveExercise(index, 'up')}
+                                disabled={index === 0}
+                                className="p-1 text-[#57534E] hover:text-[#171717] disabled:opacity-25"
+                                aria-label="上移"
+                              >
+                                <ChevronUp className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => moveExercise(index, 'down')}
+                                disabled={index === exercises.length - 1}
+                                className="p-1 text-[#57534E] hover:text-[#171717] disabled:opacity-25"
+                                aria-label="下移"
+                              >
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              </button>
+                              {!inCustomLib && (
+                                <button
+                                  type="button"
+                                  onClick={() => saveExerciseToLibrary(ex)}
+                                  className="px-1.5 py-0.5 border border-[#CFCBC0] rounded text-[10px] text-[#57534E] hover:text-[#171717]"
+                                  title="儲存名稱至自訂動作庫"
+                                >
+                                  存庫
+                                </button>
+                              )}
+                              {ex.type === 'strength' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const lastSet = ex.setsData?.[ex.setsData.length - 1];
+                                    const newSet: ExerciseSet = {
+                                      id: nid(),
+                                      reps: lastSet?.reps ?? 10,
+                                      weight: lastSet?.weight ?? 0,
+                                    };
+                                    updateExercise(ex.id, {
+                                      setsData: [...(ex.setsData || []), newSet],
+                                    });
+                                  }}
+                                  className="px-2 py-0.5 bg-[#ECEBE4] border border-[#CFCBC0] hover:border-[#171717] rounded text-[11px] font-semibold text-[#171717]"
+                                >
+                                  +組
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExercises((prev) => prev.filter((e) => e.id !== ex.id))
+                                }
+                                className="p-1 text-[#78716C] hover:text-[#9F2F2D]"
+                                aria-label="刪除動作"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Strength Set Rows */}
+                          {ex.type === 'strength' ? (
+                            <div className="space-y-1">
+                              <div className="grid grid-cols-12 gap-1.5 px-0.5 font-mono text-[10px] text-[#78716C]">
+                                <span className="col-span-1">組</span>
+                                <span className="col-span-4 truncate">
+                                  {lastRecord ? `上次 (${lastRecord.date})` : '上次參考'}
+                                </span>
+                                <span className="col-span-3 text-center">kg</span>
+                                <span className="col-span-3 text-center">次數</span>
+                                <span className="col-span-1" />
+                              </div>
+
+                              {(ex.setsData || []).map((set, sIndex) => {
+                                const prevSet =
+                                  lastRecord?.sets[sIndex] ||
+                                  lastRecord?.sets[lastRecord.sets.length - 1];
+                                return (
+                                  <div
+                                    key={set.id}
+                                    className="grid grid-cols-12 gap-1.5 items-center font-mono text-xs"
+                                  >
+                                    <span className="col-span-1 text-[#57534E]">
+                                      #{sIndex + 1}
+                                    </span>
+
+                                    <div className="col-span-4 min-w-0">
+                                      {prevSet ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const newSets = [...(ex.setsData || [])];
+                                            newSets[sIndex] = {
+                                              ...set,
+                                              weight: prevSet.weight,
+                                              reps: prevSet.reps,
+                                            };
+                                            updateExercise(ex.id, { setsData: newSets });
+                                          }}
+                                          className="text-left text-[11px] text-[#78716C] hover:text-[#171717] truncate block w-full"
+                                          title="點擊帶入上次重量與次數"
+                                        >
+                                          ({prevSet.weight}×{prevSet.reps})
+                                        </button>
+                                      ) : (
+                                        <span className="text-[11px] text-[#CFCBC0]">—</span>
+                                      )}
+                                    </div>
+
+                                    <div className="col-span-3">
+                                      <input
+                                        type="number"
+                                        step="0.5"
+                                        inputMode="decimal"
+                                        value={set.weight}
+                                        onFocus={(e) => e.target.select()}
+                                        onChange={(e) => {
+                                          const newSets = [...(ex.setsData || [])];
+                                          newSets[sIndex] = {
+                                            ...set,
+                                            weight:
+                                              e.target.value === '' ? 0 : Number(e.target.value),
+                                          };
+                                          updateExercise(ex.id, { setsData: newSets });
+                                        }}
+                                        className="w-full py-0.5 text-center border-b border-[#171717] bg-[#F5F5F1] focus:bg-white font-mono font-semibold text-[#171717] outline-none rounded-none"
+                                      />
+                                    </div>
+
+                                    <div className="col-span-3">
+                                      <input
+                                        type="number"
+                                        inputMode="numeric"
+                                        value={set.reps}
+                                        onFocus={(e) => e.target.select()}
+                                        onChange={(e) => {
+                                          const newSets = [...(ex.setsData || [])];
+                                          newSets[sIndex] = {
+                                            ...set,
+                                            reps:
+                                              e.target.value === '' ? 0 : Number(e.target.value),
+                                          };
+                                          updateExercise(ex.id, { setsData: newSets });
+                                        }}
+                                        className="w-full py-0.5 text-center border-b border-[#171717] bg-[#F5F5F1] focus:bg-white font-mono font-semibold text-[#171717] outline-none rounded-none"
+                                      />
+                                    </div>
+
+                                    <div className="col-span-1 flex justify-end">
+                                      <button
+                                        type="button"
+                                        disabled={(ex.setsData?.length || 0) <= 1}
+                                        onClick={() => {
+                                          if ((ex.setsData?.length || 0) <= 1) return;
+                                          updateExercise(ex.id, {
+                                            setsData: ex.setsData?.filter((s) => s.id !== set.id),
+                                          });
+                                        }}
+                                        className="p-0.5 text-[#78716C] hover:text-[#9F2F2D] disabled:opacity-20"
+                                        aria-label="刪除組數"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+
+                              {hist.length > 1 && (
+                                <p className="font-mono text-[10px] text-[#78716C] pt-1 truncate">
+                                  更早紀錄：
+                                  {hist
+                                    .slice(1)
+                                    .map(
+                                      (h) =>
+                                        `${h.date} (${h.sets
+                                          .slice(0, 3)
+                                          .map((s) => `${s.weight}×${s.reps}`)
+                                          .join(', ')})`
+                                    )
+                                    .join(' · ')}
+                                </p>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-2 gap-2.5 pt-1">
+                              <div>
+                                <label className="block font-mono text-[10px] text-[#78716C] mb-0.5">
+                                  時間 (分鐘)
+                                </label>
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  value={ex.duration === 0 ? '' : ex.duration}
+                                  onFocus={(e) => e.target.select()}
+                                  onChange={(e) =>
+                                    updateExercise(ex.id, {
+                                      duration: e.target.value === '' ? 0 : Number(e.target.value),
+                                    })
+                                  }
+                                  className="w-full py-1 px-2 border-b border-[#171717] bg-[#F5F5F1] font-mono font-semibold text-sm outline-none rounded-none"
+                                />
+                              </div>
+                              <div>
+                                <label className="block font-mono text-[10px] text-[#78716C] mb-0.5">
+                                  估計消耗 (kcal)
+                                </label>
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  value={ex.caloriesBurned === 0 ? '' : ex.caloriesBurned}
+                                  onFocus={(e) => e.target.select()}
+                                  onChange={(e) =>
+                                    updateExercise(ex.id, {
+                                      caloriesBurned:
+                                        e.target.value === '' ? 0 : Number(e.target.value),
+                                    })
+                                  }
+                                  className="w-full py-1 px-2 border-b border-[#171717] bg-[#F5F5F1] font-mono font-semibold text-sm outline-none rounded-none"
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Slim 1-line Remark */}
+                          <div className="pt-1 border-t border-[#DCDAD2]">
+                            <input
+                              type="text"
+                              value={ex.remark || ''}
+                              onChange={(e) => updateExercise(ex.id, { remark: e.target.value })}
+                              placeholder="備註（例如：座椅格數、RPE、動作感受...）"
+                              className="w-full bg-transparent text-xs text-[#57534E] placeholder:text-[#78716C] outline-none"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* COMPACT EXERCISE PICKER */}
+              <div className="border-t border-[#171717] pt-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#171717]">加入動作</span>
+                  <div className="flex items-center border border-[#CFCBC0] rounded p-0.5 text-xs">
+                    {(
+                      [
+                        ['strength', '重量'],
+                        ['cardio', '帶氧'],
+                        ['sport', '運動'],
+                      ] as [ExerciseType, string][]
+                    ).map(([t, label]) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => {
+                          setSelectedType(t);
+                          setSelectedMuscle('All');
+                          setSelectedEquipment('All');
+                        }}
+                        className={`px-2.5 py-0.5 rounded-sm font-medium ${
+                          selectedType === t
+                            ? 'bg-[#171717] text-[#F5F5F1]'
+                            : 'text-[#57534E]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Muscle Pills */}
+                <div className="flex flex-wrap gap-1">
+                  {categories.map((muscle) => (
+                    <button
+                      key={muscle}
+                      type="button"
+                      onClick={() => setSelectedMuscle(muscle)}
+                      className={`px-2 py-0.5 rounded-sm text-[11px] font-medium border transition-colors ${
+                        selectedMuscle === muscle
+                          ? 'bg-[#171717] text-[#F5F5F1] border-[#171717]'
+                          : 'bg-[#FAF9F6] text-[#57534E] border-[#CFCBC0] hover:border-[#171717]'
+                      }`}
+                    >
+                      {muscle === 'All' ? '全部部位' : muscle}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Equipment Pills (Strength only) */}
+                {selectedType === 'strength' && (
+                  <div className="flex flex-wrap gap-1">
+                    {(['All', 'Machine', 'Cable', 'Free Weight', 'Bodyweight'] as const).map(
+                      (eq) => (
+                        <button
+                          key={eq}
+                          type="button"
+                          onClick={() => setSelectedEquipment(eq)}
+                          className={`px-2 py-0.5 rounded-sm text-[11px] font-mono border transition-colors ${
+                            selectedEquipment === eq
+                              ? 'bg-[#57534E] text-[#F5F5F1] border-[#57534E]'
+                              : 'bg-[#ECEBE4] text-[#57534E] border-[#CFCBC0]'
+                          }`}
+                        >
+                          {eq === 'All' ? '全部器材' : eq}
+                        </button>
+                      )
+                    )}
+                  </div>
+                )}
+
+                {/* Search + Custom Quick Add */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[#78716C] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="搜尋動作庫..."
+                      className="w-full pl-8 pr-7 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] focus:border-[#171717] rounded text-xs outline-none"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[#78716C]"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={customNameDraft}
+                      onChange={(e) => setCustomNameDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') addCustomAndUse();
+                      }}
+                      placeholder="或輸入自訂動作（如 Hip Thrust）"
+                      className="flex-1 min-w-0 px-2.5 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] focus:border-[#171717] rounded text-xs outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={addCustomAndUse}
+                      disabled={!customNameDraft.trim()}
+                      className="px-2.5 py-1.5 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold shrink-0 disabled:opacity-40"
+                    >
+                      新增並加入
+                    </button>
+                  </div>
+                </div>
+
+                {/* Matching Exercise Rows */}
+                <div className="max-h-48 overflow-y-auto divide-y divide-[#DCDAD2] border border-[#CFCBC0] bg-[#FAF9F6] rounded">
+                  {filteredExercises.length > 0 ? (
+                    filteredExercises.map((ex, idx) => (
+                      <button
+                        type="button"
+                        key={`${ex.name}_${ex.subMuscle || ''}_${idx}`}
+                        onClick={() => addExercise(ex.type, ex.name, ex.videoUrl)}
+                        className="w-full px-2.5 py-1.5 text-left hover:bg-[#ECEBE4] flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <span className="text-xs font-semibold text-[#171717] block truncate">
+                            {ex.name}
+                          </span>
+                          <span className="font-mono text-[10px] text-[#78716C]">
+                            {ex.muscleGroup}
+                            {ex.subMuscle && ex.subMuscle !== ex.muscleGroup
+                              ? ` · ${ex.subMuscle}`
+                              : ''}
+                            {ex.equipmentType ? ` · ${ex.equipmentType}` : ''}
+                          </span>
+                        </div>
+                        <span className="font-mono text-xs text-[#171717] shrink-0">+ 加入</span>
+                      </button>
+                    ))
+                  ) : (
+                    <p className="py-6 text-center text-xs text-[#78716C]">
+                      找不到相符動作，可於右上方直接輸入自訂名稱並加入。
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Net Calorie Toggle & Delete Footer */}
+              {!editingTemplateId && (
+                <div className="pt-2 border-t border-[#DCDAD2] flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold text-[#171717]">計入當日淨熱量消耗</p>
+                    <p className="text-[11px] text-[#57534E]">
+                      開啟後，總覽剩餘卡路里會加上本次消耗（共{' '}
+                      {exercises.reduce((acc, ex) => acc + (ex.caloriesBurned || 0), 0)} kcal）
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIncludeInNetCalories(!includeInNetCalories)}
+                    className={`w-10 h-5 rounded-sm border transition-colors relative shrink-0 ${
+                      includeInNetCalories
+                        ? 'bg-[#171717] border-[#171717]'
+                        : 'bg-[#ECEBE4] border-[#CFCBC0]'
+                    }`}
+                    aria-label="切換計入淨熱量"
+                  >
+                    <span
+                      className={`block w-3.5 h-3.5 rounded-sm transition-transform ${
+                        includeInNetCalories
+                          ? 'bg-[#F5F5F1] translate-x-5'
+                          : 'bg-[#57534E] translate-x-0.5'
+                      }`}
+                    />
+                  </button>
+                </div>
+              )}
+
+              {/* Bottom Save / Delete Bar */}
+              {!pendingTemplateOverwrite && (
+                <div className="pt-2 border-t border-[#171717] flex flex-wrap items-center justify-between gap-2">
+                  {editingWorkoutId && !editingTemplateId ? (
+                    isDeleting ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setIsDeleting(false)}
+                          className="px-2.5 py-1.5 border border-[#CFCBC0] bg-[#FAF9F6] rounded text-xs"
+                        >
+                          取消
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteWorkout(editingWorkoutId)}
+                          className="px-3 py-1.5 bg-[#9F2F2D] text-[#F5F5F1] rounded text-xs font-semibold"
+                        >
+                          確定刪除此訓練
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setIsDeleting(true)}
+                        className="px-2.5 py-1.5 border border-[#E6B8B7] bg-[#FDEBEC] text-[#9F2F2D] rounded text-xs font-medium"
+                      >
+                        刪除紀錄
+                      </button>
+                    )
+                  ) : (
+                    <span />
+                  )}
+
+                  <div className="flex items-center gap-2 ml-auto">
+                    <button
+                      type="button"
+                      onClick={closeEditor}
+                      className="px-3 py-1.5 border border-[#CFCBC0] bg-[#FAF9F6] rounded text-xs font-medium"
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        editingTemplateId ? saveCurrentAsTemplate(true) : handleLogWorkout()
+                      }
+                      disabled={!sessionName.trim() || exercises.length === 0}
+                      className="px-4 py-1.5 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold disabled:opacity-40"
+                    >
+                      {editingTemplateId
+                        ? '儲存範本'
+                        : editingWorkoutId
+                        ? '更新訓練紀錄'
+                        : '儲存訓練紀錄'}
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
           </div>
         </div>
       )}
 
+      {/* CUSTOM EXERCISE LIBRARY MANAGER MODAL */}
       {showLibraryManager && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-md">
-          <div className="bg-white rounded-[2rem] w-full max-w-lg p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
-            <div className="flex justify-between items-center mb-6">
-              <div>
-                <h2 className="text-xl font-black text-slate-800 uppercase">My Exercises</h2>
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Add / rename custom list</p>
-              </div>
-              <button onClick={() => setShowLibraryManager(false)} className="p-2 hover:bg-slate-100 rounded-full"><X className="w-5 h-5 text-slate-400" /></button>
+        <div className="fixed inset-0 z-[310] bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-[#F5F5F1] text-[#171717] border border-[#171717] rounded-md w-full max-w-md max-h-[85vh] flex flex-col overflow-hidden">
+            <div className="px-3.5 py-2.5 border-b border-[#171717] flex items-center justify-between">
+              <h2 className="text-sm font-bold">自訂動作庫（{customExercises.length}）</h2>
+              <button
+                type="button"
+                onClick={() => setShowLibraryManager(false)}
+                className="p-1 text-[#57534E] hover:text-[#171717]"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            <div className="space-y-3 mb-6 p-4 bg-slate-50 rounded-2xl border border-slate-100">
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">New custom exercise</p>
-              <input
-                className="w-full p-3 rounded-xl border border-slate-200 font-bold text-sm"
-                placeholder="Name"
-                value={newCustomForm.name}
-                onChange={e => setNewCustomForm({ ...newCustomForm, name: e.target.value })}
-              />
-              <div className="grid grid-cols-3 gap-2">
-                <select className="p-2 rounded-xl border text-xs font-bold" value={newCustomForm.type} onChange={e => setNewCustomForm({ ...newCustomForm, type: e.target.value as ExerciseType })}>
-                  <option value="strength">Strength</option>
-                  <option value="cardio">Cardio</option>
-                  <option value="sport">Sport</option>
-                </select>
-                <input className="p-2 rounded-xl border text-xs font-bold" placeholder="Muscle" value={newCustomForm.muscleGroup} onChange={e => setNewCustomForm({ ...newCustomForm, muscleGroup: e.target.value })} />
-                <select className="p-2 rounded-xl border text-xs font-bold" value={newCustomForm.equipmentType} onChange={e => setNewCustomForm({ ...newCustomForm, equipmentType: e.target.value as any })}>
-                  <option value="Other">Other</option>
-                  <option value="Machine">Machine</option>
-                  <option value="Cable">Cable</option>
-                  <option value="Free Weight">Free Weight</option>
-                  <option value="Bodyweight">Bodyweight</option>
-                </select>
-              </div>
-              <button onClick={addCustomFromManager} disabled={!newCustomForm.name.trim()} className="w-full py-3 bg-indigo-600 text-white rounded-xl font-black text-xs uppercase tracking-widest disabled:opacity-40">Save to list</button>
-            </div>
-
-            <div className="space-y-3">
-              {customExercises.length === 0 && (
-                <p className="text-center text-xs font-bold text-slate-300 py-8">No custom exercises yet. Add Hip Thrust, RDL, etc. here.</p>
-              )}
-              {customExercises.map(c => (
-                <div key={c.id} className="flex items-center gap-2 p-3 border border-slate-100 rounded-xl">
-                  <input
-                    className="flex-1 p-2 rounded-lg bg-slate-50 border border-slate-100 font-bold text-sm"
-                    value={renameDrafts[c.id] ?? c.name}
-                    onChange={e => setRenameDrafts(prev => ({ ...prev, [c.id]: e.target.value }))}
-                  />
-                  <button
-                    onClick={() => {
-                      renameCustomExercise(c.id, renameDrafts[c.id] ?? c.name);
-                      setRenameDrafts(prev => {
-                        const n = { ...prev };
-                        delete n[c.id];
-                        return n;
-                      });
-                    }}
-                    className="px-3 py-2 bg-indigo-50 text-indigo-600 rounded-lg text-[10px] font-black uppercase"
+            <div className="p-3.5 overflow-y-auto space-y-3">
+              <div className="p-2.5 border border-[#CFCBC0] bg-[#FAF9F6] rounded space-y-2">
+                <span className="block text-xs font-bold text-[#171717]">新增自訂動作</span>
+                <input
+                  type="text"
+                  placeholder="動作名稱（例如：Hip Thrust / RDL）"
+                  value={newCustomForm.name}
+                  onChange={(e) => setNewCustomForm({ ...newCustomForm, name: e.target.value })}
+                  className="w-full px-2.5 py-1.5 bg-[#F5F5F1] border border-[#CFCBC0] focus:border-[#171717] rounded text-xs outline-none"
+                />
+                <div className="grid grid-cols-3 gap-1.5">
+                  <select
+                    value={newCustomForm.type}
+                    onChange={(e) =>
+                      setNewCustomForm({
+                        ...newCustomForm,
+                        type: e.target.value as ExerciseType,
+                      })
+                    }
+                    className="px-2 py-1.5 bg-[#F5F5F1] border border-[#CFCBC0] rounded text-xs outline-none"
                   >
-                    Rename
-                  </button>
-                  <button onClick={() => deleteCustomExercise(c.id)} className="p-2 text-rose-400 hover:bg-rose-50 rounded-lg">
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                    <option value="strength">重量</option>
+                    <option value="cardio">帶氧</option>
+                    <option value="sport">運動</option>
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="部位 (如 Legs)"
+                    value={newCustomForm.muscleGroup}
+                    onChange={(e) =>
+                      setNewCustomForm({ ...newCustomForm, muscleGroup: e.target.value })
+                    }
+                    className="px-2 py-1.5 bg-[#F5F5F1] border border-[#CFCBC0] rounded text-xs outline-none"
+                  />
+                  <select
+                    value={newCustomForm.equipmentType}
+                    onChange={(e) =>
+                      setNewCustomForm({
+                        ...newCustomForm,
+                        equipmentType: e.target.value as any,
+                      })
+                    }
+                    className="px-2 py-1.5 bg-[#F5F5F1] border border-[#CFCBC0] rounded text-xs outline-none"
+                  >
+                    <option value="Other">其他</option>
+                    <option value="Machine">Machine</option>
+                    <option value="Cable">Cable</option>
+                    <option value="Free Weight">Free Weight</option>
+                    <option value="Bodyweight">Bodyweight</option>
+                  </select>
                 </div>
-              ))}
+                <button
+                  type="button"
+                  onClick={addCustomFromManager}
+                  disabled={!newCustomForm.name.trim()}
+                  className="w-full py-1.5 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold disabled:opacity-40"
+                >
+                  加入動作庫
+                </button>
+              </div>
+
+              {customExercises.length === 0 ? (
+                <p className="py-6 text-center text-xs text-[#78716C]">
+                  尚未有自訂動作。
+                </p>
+              ) : (
+                <div className="divide-y divide-[#DCDAD2] border-t border-b border-[#DCDAD2]">
+                  {customExercises.map((c) => (
+                    <div key={c.id} className="py-2 flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={renameDrafts[c.id] ?? c.name}
+                        onChange={(e) =>
+                          setRenameDrafts((prev) => ({ ...prev, [c.id]: e.target.value }))
+                        }
+                        className="flex-1 min-w-0 px-2 py-1 bg-[#FAF9F6] border border-[#CFCBC0] focus:border-[#171717] rounded text-xs font-medium outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          renameCustomExercise(c.id, renameDrafts[c.id] ?? c.name);
+                          setRenameDrafts((prev) => {
+                            const n = { ...prev };
+                            delete n[c.id];
+                            return n;
+                          });
+                        }}
+                        className="px-2 py-1 border border-[#CFCBC0] bg-[#FAF9F6] hover:border-[#171717] rounded text-[11px] font-medium shrink-0"
+                      >
+                        改名
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteCustomExercise(c.id)}
+                        className="p-1 text-[#78716C] hover:text-[#9F2F2D] shrink-0"
+                        aria-label="刪除自訂動作"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
