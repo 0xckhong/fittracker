@@ -32,10 +32,14 @@ import {
   Link as LinkIcon,
   Bookmark,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Cloud,
+  Loader2,
+  KeyRound
 } from 'lucide-react';
 import { UserProfile, MacroPreset, FoodLogEntry, WorkoutSession, Exercise, FoodItem, MealType, WorkoutTemplate, ExerciseType, WeightEntry, SleepEntry, DailyGoal, AppSettings, CustomExercise, withoutClientApiKey } from '../types';
 import { parseAppleHealthWeightFile, mergeWeightEntries } from '../services/appleHealth';
+import { CloudConfig, CloudMeta, DEFAULT_CLOUD_REPO } from '../services/cloudBackup';
 
 interface ProfileSettingsProps {
   profile: UserProfile;
@@ -63,13 +67,22 @@ interface ProfileSettingsProps {
   customExercises?: CustomExercise[];
   setCustomExercises?: React.Dispatch<React.SetStateAction<CustomExercise[]>>;
   onEditTemplate?: (id: string) => void;
+  cloudConfig?: CloudConfig;
+  onUpdateCloudConfig?: (patch: Partial<CloudConfig>) => CloudConfig;
+  cloudMeta?: CloudMeta | null;
+  cloudSyncState?: 'idle' | 'checking' | 'pushing' | 'pulling' | 'synced' | 'error';
+  cloudMessage?: string | null;
+  onCloudPush?: () => void;
+  onCloudPull?: (mode: 'replace' | 'merge') => void;
+  onCheckCloud?: () => void;
 }
 
 export const ProfileSettings: React.FC<ProfileSettingsProps> = ({ 
   profile, setProfile, presets, setPresets, foodLogs = [], setFoodLogs, favorites = [], setFavorites, 
   workouts = [], setWorkouts, workoutTemplates = [], setWorkoutTemplates, weightEntries = [], setWeightEntries, sleepEntries = [], setSleepEntries,
   dailyGoals = {}, setDailyGoals,
-  onLinkFile, isLinked, appSettings, setAppSettings, customExercises = [], setCustomExercises, onEditTemplate
+  onLinkFile, isLinked, appSettings, setAppSettings, customExercises = [], setCustomExercises, onEditTemplate,
+  cloudConfig, onUpdateCloudConfig, cloudMeta, cloudSyncState = 'idle', cloudMessage, onCloudPush, onCloudPull, onCheckCloud
 }) => {
   const [localProfile, setLocalProfile] = useState<UserProfile>(profile);
   useEffect(() => {
@@ -89,6 +102,8 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   const [macroStrategy, setMacroStrategy] = useState<'balanced' | 'low-carb' | 'high-protein'>('balanced');
   const [showSmartWizard, setShowSmartWizard] = useState(false);
   const [setupPage, setSetupPage] = useState<'home' | 'detail'>('home');
+  const [showCloudSettings, setShowCloudSettings] = useState<boolean>(() => !cloudConfig?.token);
+  const [confirmCloudPull, setConfirmCloudPull] = useState(false);
 
   const [activeImportType, setActiveImportType] = useState<'nutrition' | 'training' | 'library' | 'presets' | 'system' | 'workoutTemplates' | 'weight' | 'sleep' | null>(null);
   const [pendingFileContent, setPendingFileContent] = useState<string | null>(null);
@@ -370,6 +385,160 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
               <div><p className="text-[13px] text-[#8E8E93]">Carbs</p><p className="font-bold">{localProfile.goalCarbs || 0} <span className="text-[#8E8E93] font-medium">g</span></p></div>
             </div>
           </button>
+          {/* GitHub Private Repo Cloud Backup & Two-Way Sync */}
+          <div className="bg-white rounded-[26px] px-[18px] py-4 shadow-[0_8px_24px_rgba(20,20,30,0.03)] space-y-3">
+            <div className="flex items-center justify-between text-[13px]">
+              <div className="flex items-center gap-1.5 font-semibold text-[#1C1C1E]">
+                <Cloud className="w-4 h-4 text-[#1A3A6B]" />
+                <span>GitHub Cloud Sync</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCloudSettings(v => !v)}
+                className="text-xs font-semibold text-[#1A3A6B]"
+              >
+                {showCloudSettings ? '收起設定' : (cloudConfig?.token ? '更改 Token' : '設定 Token')}
+              </button>
+            </div>
+
+            {cloudMeta ? (
+              <p className="text-xs text-[#8E8E93] leading-relaxed">
+                雲端最新版本：{new Date(cloudMeta.exportTimestamp).toLocaleString('zh-HK', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}（{cloudMeta.device}）· {cloudMeta.counts.foodLogs} 餐飲 · {cloudMeta.counts.workouts} 訓練 · {cloudMeta.counts.workoutTemplates} 範本
+              </p>
+            ) : (
+              <p className="text-xs text-[#8E8E93] leading-relaxed">
+                {cloudConfig?.token
+                  ? '已連接私人 GitHub 倉庫，可一鍵備份或雙向同步 iPhone ⇄ Mac。'
+                  : '用私人 GitHub Repo（0xckhong/fittracker-backup）免費雙向同步 iPhone ⇄ Mac mini，完全唔經 Netlify。'}
+              </p>
+            )}
+
+            {showCloudSettings && (
+              <div className="space-y-2.5 pt-1 border-t border-[#F0F0F2]">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#8E8E93] mb-1">Private Repo（必須係 Private）</label>
+                  <input
+                    type="text"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    className="w-full p-2.5 rounded-xl bg-[#F3F3F5] text-xs font-semibold outline-none"
+                    placeholder={DEFAULT_CLOUD_REPO}
+                    value={cloudConfig?.repo ?? DEFAULT_CLOUD_REPO}
+                    onChange={(e) => onUpdateCloudConfig?.({ repo: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#8E8E93] mb-1">GitHub Fine-grained Token（只留喺呢部機）</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      className="flex-1 p-2.5 rounded-xl bg-[#F3F3F5] text-xs font-semibold outline-none"
+                      placeholder="貼入 github_pat_... 或 ghp_..."
+                      value={cloudConfig?.token ?? ''}
+                      onChange={(e) => onUpdateCloudConfig?.({ token: e.target.value })}
+                    />
+                    {cloudConfig?.token && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowCloudSettings(false);
+                          onCheckCloud?.();
+                        }}
+                        className="px-3 py-2 rounded-xl bg-[#1A3A6B] text-white text-xs font-semibold shrink-0"
+                      >
+                        測試連線
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[#8E8E93] mt-1 leading-snug">
+                    GitHub → Settings → Developer settings → Fine-grained tokens → 只揀 <code className="bg-[#F3F3F5] px-1 rounded">fittracker-backup</code> 並開 <code className="bg-[#F3F3F5] px-1 rounded">Contents: Read and write</code>。
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between py-1.5 border-t border-[#F0F0F2]">
+              <div>
+                <p className="text-xs font-semibold text-[#1C1C1E]">自動背景同步</p>
+                <p className="text-[11px] text-[#8E8E93]">改完紀錄自動上傳，開 App 自動拉取新版本</p>
+              </div>
+              <button
+                type="button"
+                disabled={!cloudConfig?.token}
+                onClick={() => onUpdateCloudConfig?.({ autoSync: !cloudConfig?.autoSync })}
+                className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors disabled:opacity-40 ${cloudConfig?.autoSync ? 'bg-[#1A3A6B]' : 'bg-[#D1D1D6]'}`}
+                aria-label="Toggle automatic cloud sync"
+              >
+                <span className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform shadow-sm ${cloudConfig?.autoSync ? 'translate-x-6' : 'translate-x-1'}`} />
+              </button>
+            </div>
+
+            {!confirmCloudPull ? (
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={!cloudConfig?.token || cloudSyncState === 'pushing' || cloudSyncState === 'pulling'}
+                  onClick={() => onCloudPush?.()}
+                  className="flex items-center justify-center gap-2 py-3 px-3 rounded-2xl bg-[#1A3A6B] text-white font-semibold text-sm shadow-sm disabled:opacity-40"
+                >
+                  {cloudSyncState === 'pushing' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Cloud className="w-4 h-4" />}
+                  <span>儲存上雲端</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!cloudConfig?.token || cloudSyncState === 'pushing' || cloudSyncState === 'pulling'}
+                  onClick={() => {
+                    const hasLocal = foodLogs.length + workouts.length + weightEntries.length > 0;
+                    if (!hasLocal) {
+                      onCloudPull?.('replace');
+                    } else {
+                      setConfirmCloudPull(true);
+                    }
+                  }}
+                  className="flex items-center justify-center gap-2 py-3 px-3 rounded-2xl bg-[#F3F3F5] text-[#1C1C1E] font-semibold text-sm disabled:opacity-40"
+                >
+                  {cloudSyncState === 'pulling' ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                  <span>從雲端同步</span>
+                </button>
+              </div>
+            ) : (
+              <div className="p-3 rounded-2xl bg-[#F3F3F5] space-y-2">
+                <p className="text-xs font-semibold text-[#1C1C1E]">呢部機已經有紀錄，想點樣同步雲端資料？</p>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { setConfirmCloudPull(false); onCloudPull?.('replace'); }}
+                    className="py-2.5 px-2 rounded-xl bg-[#1A3A6B] text-white text-xs font-semibold"
+                  >
+                    以雲端為準
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setConfirmCloudPull(false); onCloudPull?.('merge'); }}
+                    className="py-2.5 px-2 rounded-xl bg-white text-[#1C1C1E] text-xs font-semibold border border-[#E5E5EA]"
+                  >
+                    合併兩邊
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmCloudPull(false)}
+                    className="py-2.5 px-2 rounded-xl text-[#8E8E93] text-xs font-semibold"
+                  >
+                    取消
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {cloudMessage && (
+              <div className={`p-3 rounded-xl text-xs font-bold ${cloudSyncState === 'error' ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}>
+                {cloudMessage}
+              </div>
+            )}
+          </div>
+
           <div className="bg-white rounded-[26px] px-[18px] py-4 shadow-[0_8px_24px_rgba(20,20,30,0.03)] space-y-3">
             <div className="flex items-center justify-between text-[13px] text-[#8E8E93]">
               <span>Local Backup (JSON)</span>

@@ -20,6 +20,7 @@ import {
   Link as LinkIcon,
   ShieldCheck,
   UploadCloud,
+  Cloud,
   FileText
 } from 'lucide-react';
 import { Dashboard } from './components/Dashboard';
@@ -29,6 +30,15 @@ import { ProfileSettings } from './components/ProfileSettings';
 import { UserProfile, FoodLogEntry, WorkoutSession, MacroPreset, FoodItem, WorkoutTemplate, WeightEntry, DailyGoal, SleepEntry, CustomExercise, AppSettings, withoutClientApiKey } from './types';
 
 import { storage } from './services/storage';
+import {
+  CloudConfig,
+  CloudMeta,
+  readCloudConfig,
+  saveCloudConfig,
+  fetchCloudMeta,
+  pushCloudBackup,
+  pullCloudBackup,
+} from './services/cloudBackup';
 
 const APP_VERSION = '1.7.0';
 
@@ -152,6 +162,19 @@ const App: React.FC = () => {
   const [appSettings, setAppSettings] = useState<AppSettings>({ preferredAiProvider: 'gemini' });
 
   const [isAutoSaving, setIsAutoSaving] = useState(false);
+
+  // GitHub Private Repo Cloud Backup & Sync
+  const [cloudConfig, setCloudConfig] = useState<CloudConfig>(() => readCloudConfig());
+  const [cloudMeta, setCloudMeta] = useState<CloudMeta | null>(null);
+  const [cloudSyncState, setCloudSyncState] = useState<'idle' | 'checking' | 'pushing' | 'pulling' | 'synced' | 'error'>('idle');
+  const [cloudMessage, setCloudMessage] = useState<string | null>(null);
+  const [cloudUpdateAvailable, setCloudUpdateAvailable] = useState<CloudMeta | null>(null);
+
+  const cloudHydratedRef = useRef(false);
+  const suppressNextCloudPushRef = useRef(false);
+  const dirtySinceCloudSyncRef = useRef(false);
+  const cloudBusyRef = useRef(false);
+  const lastMetaCheckAtRef = useRef(0);
 
   // Initial Data Load
   useEffect(() => {
@@ -295,6 +318,169 @@ const App: React.FC = () => {
     version: APP_VERSION
   });
 
+  const updateCloudConfig = (patch: Partial<CloudConfig>) => {
+    const next = saveCloudConfig(patch);
+    setCloudConfig(next);
+    return next;
+  };
+
+  const handleCloudPull = async (mode: 'replace' | 'merge' = 'replace', silent = false) => {
+    const cfg = readCloudConfig();
+    if (!cfg.token.trim()) {
+      setCloudSyncState('error');
+      setCloudMessage('請先輸入 GitHub Personal Access Token。');
+      return;
+    }
+    if (cloudBusyRef.current) return;
+    cloudBusyRef.current = true;
+    setCloudSyncState('pulling');
+    if (!silent) setCloudMessage('正從 GitHub 雲端同步…');
+    try {
+      const { data, meta } = await pullCloudBackup(cfg);
+      suppressNextCloudPushRef.current = true;
+      if (mode === 'replace') {
+        applyDataToState(data);
+      } else {
+        if (data.profile) setProfile(data.profile);
+        const mergeById = <T extends { id: string }>(cur: T[], inc: T[]): T[] => {
+          const ids = new Set(cur.map(i => i.id));
+          return [...cur, ...inc.filter(i => !ids.has(i.id))];
+        };
+        setMacroPresets(prev => mergeById(prev, data.macroPresets || data.presets || []));
+        setFoodLogs(prev => {
+          const incoming = ensureFoodLogIds(data.foodLogs || []);
+          const keyOf = (l: FoodLogEntry) =>
+            (l as FoodLogEntry & { logInstanceId?: string }).logInstanceId ||
+            `${l.id}_${l.timestamp}_${l.mealType}_${l.loggedAmount}`;
+          const existingKeys = new Set(prev.map(keyOf));
+          return [...prev, ...incoming.filter(l => !existingKeys.has(keyOf(l)))];
+        });
+        setFavorites(prev => mergeById(prev.map(stripFoodImage), (data.favorites || []).map(stripFoodImage)));
+        setWorkouts(prev => mergeById(prev, data.workouts || []));
+        setWorkoutTemplates(prev => mergeById(prev, data.workoutTemplates || []));
+        setWeightEntries(prev => mergeById<WeightEntry>(prev, data.weightEntries || []).sort((a, b) => a.timestamp - b.timestamp));
+        setSleepEntries(prev => mergeById<SleepEntry>(prev, data.sleepEntries || []).sort((a, b) => a.timestamp - b.timestamp));
+        setDailyGoals(prev => ({ ...prev, ...(data.dailyGoals || {}) }));
+        if (Array.isArray(data.customExercises)) setCustomExercises(prev => mergeById(prev, data.customExercises));
+        if (data.appSettings) setAppSettings(prev => withoutClientApiKey({ ...prev, ...data.appSettings }));
+      }
+      dirtySinceCloudSyncRef.current = false;
+      const updatedCfg = readCloudConfig();
+      setCloudConfig(updatedCfg);
+      if (meta) setCloudMeta(meta);
+      setCloudUpdateAvailable(null);
+      setCloudSyncState('synced');
+      const timeStr = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      setCloudMessage(`已從雲端同步最新紀錄（${timeStr}）`);
+    } catch (err: any) {
+      setCloudSyncState('error');
+      setCloudMessage(String(err?.message || '雲端同步失敗'));
+    } finally {
+      cloudBusyRef.current = false;
+    }
+  };
+
+  const handleCloudPush = async (silent = false) => {
+    const cfg = readCloudConfig();
+    if (!cfg.token.trim()) {
+      if (!silent) {
+        setCloudSyncState('error');
+        setCloudMessage('請先輸入 GitHub Personal Access Token。');
+      }
+      return;
+    }
+    if (cloudBusyRef.current) return;
+
+    const localCount = foodLogs.length + workouts.length + weightEntries.length + workoutTemplates.length;
+    const remoteCount = (cloudMeta?.counts.foodLogs || 0) + (cloudMeta?.counts.workouts || 0);
+    if (localCount === 0 && remoteCount > 0) {
+      if (silent) return;
+      const ok = window.confirm(
+        `呢部機目前未有紀錄，但雲端有 ${cloudMeta?.counts.foodLogs || 0} 筆餐飲同 ${cloudMeta?.counts.workouts || 0} 次訓練。\n確定要用空白資料覆蓋雲端嗎？（想還原請取消並撳「從雲端同步」）`
+      );
+      if (!ok) return;
+    }
+
+    cloudBusyRef.current = true;
+    setCloudSyncState('pushing');
+    if (!silent) setCloudMessage('正備份上 GitHub 雲端…');
+    try {
+      const payload = buildExportPayload();
+      const meta = await pushCloudBackup(payload, cfg);
+      dirtySinceCloudSyncRef.current = false;
+      setCloudMeta(meta);
+      setCloudConfig(readCloudConfig());
+      setCloudUpdateAvailable(null);
+      setCloudSyncState('synced');
+      const timeStr = new Date(meta.exportTimestamp).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      setCloudMessage(`已備份上雲端（${timeStr} · ${Math.round(meta.sizeBytes / 1024)} KB）`);
+    } catch (err: any) {
+      setCloudSyncState('error');
+      setCloudMessage(String(err?.message || '雲端備份失敗'));
+    } finally {
+      cloudBusyRef.current = false;
+    }
+  };
+
+  const checkCloudStatus = async (allowAutoPull = false) => {
+    const cfg = readCloudConfig();
+    if (!cfg.token.trim() || cloudBusyRef.current) return;
+    lastMetaCheckAtRef.current = Date.now();
+    try {
+      const meta = await fetchCloudMeta(cfg);
+      setCloudMeta(meta);
+      if (!meta) return;
+      const isNewerOnCloud = !cfg.lastSyncedTimestamp || meta.exportTimestamp > cfg.lastSyncedTimestamp;
+      if (isNewerOnCloud) {
+        if (allowAutoPull && cfg.autoSync && !dirtySinceCloudSyncRef.current) {
+          await handleCloudPull('replace', true);
+        } else {
+          setCloudUpdateAvailable(meta);
+        }
+      } else {
+        setCloudUpdateAvailable(null);
+      }
+    } catch (err: any) {
+      setCloudSyncState('error');
+      setCloudMessage(String(err?.message || '檢查雲端狀態失敗'));
+    }
+  };
+
+  // Check cloud status on startup and when returning to app tab
+  useEffect(() => {
+    if (!isDataLoaded) return;
+    if (cloudConfig.token.trim()) {
+      checkCloudStatus(true);
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastMetaCheckAtRef.current > 15000) {
+        checkCloudStatus(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [isDataLoaded, cloudConfig.token, cloudConfig.repo]);
+
+  // Debounced auto-push to cloud when autoSync is enabled
+  useEffect(() => {
+    if (!isDataLoaded) return;
+    if (!cloudHydratedRef.current) {
+      cloudHydratedRef.current = true;
+      return;
+    }
+    if (suppressNextCloudPushRef.current) {
+      suppressNextCloudPushRef.current = false;
+      return;
+    }
+    dirtySinceCloudSyncRef.current = true;
+    if (!cloudConfig.autoSync || !cloudConfig.token.trim()) return;
+
+    const timer = setTimeout(() => {
+      handleCloudPush(true);
+    }, 3500);
+    return () => clearTimeout(timer);
+  }, [isDataLoaded, profile, macroPresets, foodLogs, favorites, workouts, workoutTemplates, weightEntries, sleepEntries, dailyGoals, customExercises]);
+
   const saveToBrowser = async () => {
     const data = buildExportPayload();
 
@@ -427,7 +613,7 @@ const App: React.FC = () => {
       case 'dashboard': return <Dashboard {...commonProps} />;
       case 'nutrition': return <NutritionTracker foodLogs={foodLogs} setFoodLogs={setFoodLogs} profile={profile} dailyGoals={dailyGoals} favorites={favorites} setFavorites={setFavorites} selectedDate={selectedDate} setSelectedDate={setSelectedDate} />;
       case 'workouts': return <WorkoutTracker workouts={workouts} setWorkouts={setWorkouts} templates={workoutTemplates} setTemplates={setWorkoutTemplates} profile={profile} selectedDate={selectedDate} setSelectedDate={setSelectedDate} customExercises={customExercises} setCustomExercises={setCustomExercises} pendingTemplateEdit={pendingTemplateEdit} onPendingTemplateHandled={() => setPendingTemplateEdit(null)} onTemplateEditorClosed={() => setActiveTab('profile')} />;
-      case 'profile': return <ProfileSettings {...commonProps} workoutTemplates={workoutTemplates} setPresets={setMacroPresets} setFoodLogs={setFoodLogs} setFavorites={setFavorites} setWorkouts={setWorkouts} setWorkoutTemplates={setWorkoutTemplates} onLinkFile={linkLocalFile} isLinked={isLinked} appSettings={appSettings} setAppSettings={setAppSettings} customExercises={customExercises} setCustomExercises={setCustomExercises} onEditTemplate={(id) => { setPendingTemplateEdit(id); setActiveTab('workouts'); }} />;
+      case 'profile': return <ProfileSettings {...commonProps} workoutTemplates={workoutTemplates} setPresets={setMacroPresets} setFoodLogs={setFoodLogs} setFavorites={setFavorites} setWorkouts={setWorkouts} setWorkoutTemplates={setWorkoutTemplates} onLinkFile={linkLocalFile} isLinked={isLinked} appSettings={appSettings} setAppSettings={setAppSettings} customExercises={customExercises} setCustomExercises={setCustomExercises} onEditTemplate={(id) => { setPendingTemplateEdit(id); setActiveTab('workouts'); }} cloudConfig={cloudConfig} onUpdateCloudConfig={updateCloudConfig} cloudMeta={cloudMeta} cloudSyncState={cloudSyncState} cloudMessage={cloudMessage} onCloudPush={() => handleCloudPush(false)} onCloudPull={(mode) => handleCloudPull(mode, false)} onCheckCloud={() => checkCloudStatus(false)} />;
       default: return <Dashboard {...commonProps} />;
     }
   };
@@ -512,6 +698,34 @@ const App: React.FC = () => {
       {/* Content Area */}
       <main className="app-main flex-1 md:pl-64" style={{ paddingTop: 'calc(env(safe-area-inset-top) + 4.5rem)' }}>
         <div className="max-w-6xl mx-auto px-4 md:px-8 pb-12">
+          {cloudUpdateAvailable && (
+            <div className="mb-4 bg-[#1A3A6B] text-white rounded-2xl px-4 py-3 shadow-md flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold">
+                <Cloud className="w-4 h-4 shrink-0" />
+                <span>
+                  雲端有更新備份（{cloudUpdateAvailable.device} · {cloudUpdateAvailable.counts.foodLogs} 餐飲 · {cloudUpdateAvailable.counts.workouts} 訓練）
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleCloudPull('replace', false)}
+                  disabled={cloudSyncState === 'pulling'}
+                  className="px-3 py-1.5 rounded-xl bg-white text-[#1A3A6B] text-xs font-bold"
+                >
+                  {cloudSyncState === 'pulling' ? '同步中…' : '立即同步'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCloudUpdateAvailable(null)}
+                  className="p-1 text-white/70 hover:text-white"
+                  aria-label="Dismiss"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
           {renderContent()}
         </div>
       </main>
