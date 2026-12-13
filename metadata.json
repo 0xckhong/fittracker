@@ -1,0 +1,7 @@
+{
+  "name": "Fitness: Performance Tracker",
+  "description": "A comprehensive fitness and nutrition application that helps you track workouts, manage daily caloric intake, calculate BMR-based goals, and save favorite foods for rapid logging.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
