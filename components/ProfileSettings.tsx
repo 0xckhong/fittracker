@@ -40,6 +40,14 @@ import {
 import { UserProfile, MacroPreset, FoodLogEntry, WorkoutSession, Exercise, FoodItem, MealType, WorkoutTemplate, ExerciseType, WeightEntry, SleepEntry, DailyGoal, AppSettings, CustomExercise, withoutClientApiKey } from '../types';
 import { parseAppleHealthWeightFile, mergeWeightEntries } from '../services/appleHealth';
 import { CloudConfig, CloudMeta, DEFAULT_CLOUD_REPO } from '../services/cloudBackup';
+import {
+  AiModelTier,
+  readAiApiKey,
+  saveAiApiKey,
+  readAiModelTier,
+  saveAiModelTier,
+  lookupNutritionLabel,
+} from '../services/aiNutrition';
 
 interface ProfileSettingsProps {
   profile: UserProfile;
@@ -104,6 +112,39 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   const [setupPage, setSetupPage] = useState<'home' | 'detail'>('home');
   const [showCloudSettings, setShowCloudSettings] = useState<boolean>(() => !cloudConfig?.token);
   const [confirmCloudPull, setConfirmCloudPull] = useState(false);
+
+  // OpenRouter Direct AI Settings (stored strictly in localStorage)
+  const [aiKey, setAiKey] = useState<string>(() => readAiApiKey());
+  const [aiTier, setAiTier] = useState<AiModelTier>(() => readAiModelTier());
+  const [showAiSettings, setShowAiSettings] = useState<boolean>(() => !readAiApiKey());
+  const [isTestingAi, setIsTestingAi] = useState<boolean>(false);
+  const [aiTestMsg, setAiTestMsg] = useState<{ text: string; ok: boolean } | null>(null);
+
+  const handleTestAiConnection = async () => {
+    if (!aiKey.trim()) {
+      setAiTestMsg({ text: '請先貼入 OpenRouter API Key（sk-or-v1-...）。', ok: false });
+      return;
+    }
+    setIsTestingAi(true);
+    setAiTestMsg(null);
+    try {
+      const res = await lookupNutritionLabel('一隻烚蛋', aiKey, aiTier);
+      const shortModel = (res.modelUsed || '').split('/').pop() || 'OpenRouter';
+      setAiTestMsg({
+        text: `AI 直連成功！（模型：${shortModel} · 測試「一隻烚蛋」≈ ${res.calories} kcal / P ${res.protein}g）`,
+        ok: true,
+      });
+      setShowAiSettings(false);
+    } catch (err: any) {
+      const raw = String(err?.message || err);
+      const text = raw.includes('INVALID_KEY')
+        ? 'OpenRouter API Key 無效或已過期，請檢查再試。'
+        : raw;
+      setAiTestMsg({ text, ok: false });
+    } finally {
+      setIsTestingAi(false);
+    }
+  };
 
   const [activeImportType, setActiveImportType] = useState<'nutrition' | 'training' | 'library' | 'presets' | 'system' | 'workoutTemplates' | 'weight' | 'sleep' | null>(null);
   const [pendingFileContent, setPendingFileContent] = useState<string | null>(null);
@@ -385,6 +426,88 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
               <div><p className="text-[13px] text-[#8E8E93]">Carbs</p><p className="font-bold">{localProfile.goalCarbs || 0} <span className="text-[#8E8E93] font-medium">g</span></p></div>
             </div>
           </button>
+          {/* OpenRouter Direct AI Settings (Pure GitHub Pages / No Netlify) */}
+          <div className="bg-white rounded-[26px] px-[18px] py-4 shadow-[0_8px_24px_rgba(20,20,30,0.03)] space-y-3">
+            <div className="flex items-center justify-between text-[13px]">
+              <div className="flex items-center gap-1.5 font-semibold text-[#1C1C1E]">
+                <Sparkles className="w-4 h-4 text-[#1A3A6B]" />
+                <span>AI 營養估算（免 Netlify 直連）</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAiSettings(v => !v)}
+                className="text-xs font-semibold text-[#1A3A6B]"
+              >
+                {showAiSettings ? '收起設定' : (aiKey.trim() ? '更改 Key' : '設定 Key')}
+              </button>
+            </div>
+
+            <p className="text-xs text-[#8E8E93] leading-relaxed">
+              {aiKey.trim()
+                ? `已設定 OpenRouter Key（${aiTier === 'free' ? '純免費 $0 模型' : '自動：優先 Gemini Flash / 無餘額轉 $0 免費模型'}），香港 iPhone 直連影相及文字估卡路里。`
+                : '經 OpenRouter 香港直連 AI 影相及查卡路里，100% 唔經 Netlify，免費免信用卡都用得。'}
+            </p>
+
+            {showAiSettings && (
+              <div className="space-y-2.5 pt-1 border-t border-[#F0F0F2]">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#8E8E93] mb-1">OpenRouter API Key（只留喺呢部機）</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      className="flex-1 p-2.5 rounded-xl bg-[#F3F3F5] text-xs font-semibold outline-none"
+                      placeholder="貼入 sk-or-v1-..."
+                      value={aiKey}
+                      onChange={(e) => {
+                        setAiKey(e.target.value);
+                        saveAiApiKey(e.target.value);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={!aiKey.trim() || isTestingAi}
+                      onClick={handleTestAiConnection}
+                      className="px-3 py-2 rounded-xl bg-[#1A3A6B] text-white text-xs font-semibold shrink-0 disabled:opacity-40 flex items-center gap-1.5"
+                    >
+                      {isTestingAi ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                      <span>{isTestingAi ? '測試中…' : '測試 AI'}</span>
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-[#8E8E93] mt-1 leading-snug">
+                    去 <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" className="text-[#1A3A6B] underline font-semibold">openrouter.ai/keys</a> 用 Google / GitHub 登入 → Create Key 複製貼上（免入信用卡都用到免費視覺模型）。
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#8E8E93] mb-1">模型模式</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => { setAiTier('auto'); saveAiModelTier('auto'); }}
+                      className={`py-2 px-2.5 rounded-xl text-xs font-semibold border transition-colors ${aiTier === 'auto' ? 'bg-[#1A3A6B] text-white border-[#1A3A6B]' : 'bg-[#F3F3F5] text-[#1C1C1E] border-transparent'}`}
+                    >
+                      自動（Flash + 免費後備）
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setAiTier('free'); saveAiModelTier('free'); }}
+                      className={`py-2 px-2.5 rounded-xl text-xs font-semibold border transition-colors ${aiTier === 'free' ? 'bg-[#1A3A6B] text-white border-[#1A3A6B]' : 'bg-[#F3F3F5] text-[#1C1C1E] border-transparent'}`}
+                    >
+                      純免費模型（$0）
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {aiTestMsg && (
+              <div className={`p-3 rounded-xl text-xs font-bold ${aiTestMsg.ok ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}`}>
+                {aiTestMsg.text}
+              </div>
+            )}
+          </div>
+
           {/* GitHub Private Repo Cloud Backup & Two-Way Sync */}
           <div className="bg-white rounded-[26px] px-[18px] py-4 shadow-[0_8px_24px_rgba(20,20,30,0.03)] space-y-3">
             <div className="flex items-center justify-between text-[13px]">
@@ -843,7 +966,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                 Import Apple Health weight
               </button>
               <p className="text-[11px] text-slate-500 font-medium">
-                Food AI lookup uses the server key on Netlify only. No Gemini key is stored in Profile, backups, or this device.
+                Food AI lookup connects directly to OpenRouter from your browser. Your OpenRouter key stays strictly in this device's localStorage and is never included in JSON or cloud backups.
               </p>
               {appleImportMsg && <p className="text-[11px] font-bold text-emerald-600">{appleImportMsg}</p>}
             </div>

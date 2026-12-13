@@ -451,74 +451,20 @@ const previewFromContainer = async (file: File): Promise<string> => {
   return best ? jpegDataUrlFromBytes(best) : '';
 };
 
-/** Canvas is optional. A library photo that fits is sent as-is, HEIC included.
- *  Do not require a successful draw. That is what kept normal iPhone photos on Food photo. */
-const preparePhotoUpload = async (file: File): Promise<string> => {
-  if (file.size < 800 || file.size > 80_000_000) return '';
-  await yieldToUi();
+/** Always produce web-standard JPEG/PNG/WebP (never raw image/heic) so direct browser Vision APIs (OpenRouter) work reliably on iPhone photos. */
+const WEB_VISION_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
-  if (isProRaw(file) || file.size > 12_000_000) {
-    const preview = await previewFromContainer(file);
-    if (preview.startsWith('data:image/')) return preview;
-    if (file.size > PHOTO_MAX_RAW_FALLBACK_BYTES) return '';
-  }
-
-  const fitsRaw = file.size <= PHOTO_MAX_RAW_FALLBACK_BYTES;
-  // iPhone library files are HEIC. Drawing them in the home-screen app fails.
-  // Send the original first when it fits. Canvas is only for files that do not fit.
-  if (fitsRaw) {
-    const raw = await rawDataUrl(file);
-    if (raw.startsWith('data:image/') && raw.length <= PHOTO_MAX_DATA_CHARS) return raw;
-  }
-
-  if (file.size <= 12_000_000) {
-    const drawn = await fileToJpeg(file, PHOTO_MAX_EDGE, 0.68);
-    if (drawn.startsWith('data:image/') && drawn.length > 1_000 && drawn.length <= PHOTO_MAX_DATA_CHARS) {
-      return drawn;
-    }
-  }
-
-  if (fitsRaw) {
-    const raw = await rawDataUrl(file);
-    if (raw.startsWith('data:image/') && raw.length <= PHOTO_MAX_DATA_CHARS) return raw;
-  }
-
-  const bytes = await readPhotoBytes(file, 12_000_000);
-  if (bytes) {
-    const preview = extractJpegPreview(bytes);
-    if (preview && preview.length >= 800 && preview.length <= PHOTO_MAX_RAW_FALLBACK_BYTES) {
-      const rawUrl = bytesToDataUrl(preview, 'image/jpeg');
-      if (rawUrl.startsWith('data:image/jpeg') && rawUrl.length <= PHOTO_MAX_DATA_CHARS) return rawUrl;
-    }
-  }
-
-  if (file.size <= 8_000_000) {
-    try {
-      const heic2any = (await import('heic2any')).default;
-      const out = await Promise.race([
-        heic2any({ blob: file, toType: 'image/jpeg', quality: 0.55 }),
-        new Promise<Blob>((_, reject) => setTimeout(() => reject(new Error('timeout')), 10000)),
-      ]);
-      const blob = Array.isArray(out) ? out[0] : out;
-      if (blob && blob.size > 1_000 && blob.size <= PHOTO_MAX_RAW_FALLBACK_BYTES) {
-        const dataUrl = await readFileDataUrlCapped(new File([blob], 'photo.jpg', { type: 'image/jpeg' }), PHOTO_MAX_RAW_FALLBACK_BYTES);
-        if (dataUrl.startsWith('data:image/') && dataUrl.length <= PHOTO_MAX_DATA_CHARS) return dataUrl;
-      }
-    } catch {
-      // still send nothing only if every path failed
-    }
-  }
-  return '';
-};
-
-const rawDataUrl = async (file: File): Promise<string> => {
+const rawWebSafeDataUrl = async (file: File): Promise<string> => {
   try {
     const head = await readHead(file, 32);
     const sniffed = sniffImageType(head, file.name);
-    const mime = sniffed && ALLOWED_UPLOAD_MIME.has(sniffed)
+    const fallbackMime = normalizeImageMime(file.type || '');
+    const mime = WEB_VISION_MIMES.has(sniffed)
       ? sniffed
-      : (isIosWebKit() ? 'image/heic' : mimeFromNameOrType(file));
-    if (!ALLOWED_UPLOAD_MIME.has(mime)) return '';
+      : WEB_VISION_MIMES.has(fallbackMime)
+        ? fallbackMime
+        : '';
+    if (!mime) return '';
     const original = await readFileDataUrlCapped(file, PHOTO_MAX_RAW_FALLBACK_BYTES);
     const payload = original.includes(',')
       ? original.slice(original.indexOf(',') + 1).replace(/\s/g, '')
@@ -528,6 +474,82 @@ const rawDataUrl = async (file: File): Promise<string> => {
   } catch {
     return '';
   }
+};
+
+const preparePhotoUpload = async (file: File): Promise<string> => {
+  if (file.size < 800 || file.size > 80_000_000) return '';
+  await yieldToUi();
+
+  // 1. ProRAW DNG / huge files (>12MB): slice embedded JPEG preview without decoding full frame
+  if (isProRaw(file) || file.size > 12_000_000) {
+    const preview = await previewFromContainer(file);
+    if (preview.startsWith('data:image/jpeg')) return preview;
+    if (file.size > 12_000_000) return '';
+  }
+
+  let sniffed = '';
+  try {
+    const head = await readHead(file, 32);
+    sniffed = sniffImageType(head, file.name);
+  } catch {
+    sniffed = '';
+  }
+  const isHeic = sniffed === 'image/heic' || sniffed === 'image/avif' || sniffMightBeHeic(file) || (!sniffed && looksLikeHeic(file));
+
+  // 2. Standard JPEG / PNG / WebP: downscale to <=1024px JPEG first; fallback to raw web-safe data URL
+  if (!isHeic) {
+    const drawn = await fileToJpeg(file, PHOTO_MAX_EDGE, 0.72);
+    if (drawn.startsWith('data:image/jpeg') && drawn.length > 1_000 && drawn.length <= PHOTO_MAX_DATA_CHARS) {
+      return drawn;
+    }
+    if (file.size <= PHOTO_MAX_RAW_FALLBACK_BYTES) {
+      const raw = await rawWebSafeDataUrl(file);
+      if (raw.startsWith('data:image/') && raw.length <= PHOTO_MAX_DATA_CHARS) return raw;
+    }
+  }
+
+  // 3. iPhone HEIC / HEIF (or fallback): try native Image->Canvas 1024px JPEG first
+  if (file.size <= 12_000_000) {
+    const drawn = await fileToJpeg(file, PHOTO_MAX_EDGE, 0.72);
+    if (drawn.startsWith('data:image/jpeg') && drawn.length > 1_000 && drawn.length <= PHOTO_MAX_DATA_CHARS) {
+      return drawn;
+    }
+  }
+
+  // 4. Convert HEIC -> 1024px JPEG via heic2any
+  if (file.size <= 9_000_000) {
+    try {
+      const heic2any = (await import('heic2any')).default;
+      const out = await Promise.race([
+        heic2any({ blob: file, toType: 'image/jpeg', quality: 0.68 }),
+        new Promise<Blob>((_, reject) => setTimeout(() => reject(new Error('timeout')), 12000)),
+      ]);
+      const blob = Array.isArray(out) ? out[0] : out;
+      if (blob && blob.size > 1_000) {
+        const convertedFile = new File([blob], 'photo.jpg', { type: 'image/jpeg' });
+        const shrunk = await fileToJpeg(convertedFile, PHOTO_MAX_EDGE, 0.72);
+        if (shrunk.startsWith('data:image/jpeg') && shrunk.length <= PHOTO_MAX_DATA_CHARS) return shrunk;
+        if (blob.size <= PHOTO_MAX_RAW_FALLBACK_BYTES) {
+          const dataUrl = await readFileDataUrlCapped(convertedFile, PHOTO_MAX_RAW_FALLBACK_BYTES);
+          if (dataUrl.startsWith('data:image/jpeg') && dataUrl.length <= PHOTO_MAX_DATA_CHARS) return dataUrl;
+        }
+      }
+    } catch {
+      // fall through to embedded JPEG preview extractor
+    }
+  }
+
+  // 5. Byte-level embedded EXIF / HEIC JPEG preview fallback
+  const bytes = await readPhotoBytes(file, 12_000_000);
+  if (bytes) {
+    const preview = extractJpegPreview(bytes);
+    if (preview && preview.length >= 800 && preview.length <= PHOTO_MAX_RAW_FALLBACK_BYTES) {
+      const previewUrl = await jpegDataUrlFromBytes(preview);
+      if (previewUrl.startsWith('data:image/jpeg') && previewUrl.length <= PHOTO_MAX_DATA_CHARS) return previewUrl;
+    }
+  }
+
+  return '';
 };
 
 const sniffMightBeHeic = (file: File) => {
@@ -627,6 +649,7 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
   const [isAiTextLoading, setIsAiTextLoading] = useState(false);
   const [labelHint, setLabelHint] = useState<LabelLookup | null>(null);
   const [gate, setGate] = useState(readFittrackerGate);
+  const [showKeyInput, setShowKeyInput] = useState(() => !readFittrackerGate());
   const [quickMacros, setQuickMacros] = useState({ name: 'Quick macros', protein: 0, carbs: 0, fats: 0 });
   
   const scanInputRef = useRef<HTMLInputElement>(null);
@@ -643,6 +666,14 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
   useEffect(() => {
     setDeletingLibraryId(null);
   }, [searchTerm]);
+
+  useEffect(() => {
+    const latest = readFittrackerGate();
+    if (latest !== gate) {
+      setGate(latest);
+      if (latest) setShowKeyInput(false);
+    }
+  }, [photoOpen, foodPane]);
 
   const changeDate = (days: number) => {
     const [y, m, d] = selectedDate.split('-').map(Number);
@@ -888,7 +919,8 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
     const mode = scanModeRef.current;
     if (!file) return;
     if (!gate.trim()) {
-      alert('先輸入個人密碼。');
+      alert('請先貼入 OpenRouter API Key（sk-or-v1-...）。');
+      setShowKeyInput(true);
       setScanMode('none');
       input.value = '';
       return;
@@ -969,13 +1001,17 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
       setShowAddModal(true);
     } catch (err: any) {
       console.error('AI Scan failed:', err);
-      const denied = String(err?.message || err).includes('GATE_REQUIRED');
-      const aborted = String(err?.name || err).includes('Abort') || String(err?.message || err).includes('aborted');
-      const detail = denied
-        ? '密碼唔啱。'
-        : aborted
-          ? '等太耐。用一張細啲嘅相再試。'
-          : (String(err?.message || '').trim() || blank.message);
+      const rawMsg = String(err?.message || err);
+      const denied = rawMsg.includes('GATE_REQUIRED') || rawMsg.includes('KEY_REQUIRED') || rawMsg.includes('INVALID_KEY');
+      const aborted = String(err?.name || err).includes('Abort') || rawMsg.includes('aborted') || rawMsg.includes('ABORTED');
+      if (denied) setShowKeyInput(true);
+      const detail = rawMsg.includes('INVALID_KEY')
+        ? 'OpenRouter API Key 無效或已過期，請檢查再試。'
+        : denied
+          ? '請先貼入 OpenRouter API Key（sk-or-v1-...）。'
+          : aborted
+            ? '等太耐。用一張細啲嘅相再試。'
+            : (rawMsg.trim() || blank.message);
       setLabelHint({ ...blank, message: detail });
       setNewFood({
         name: blank.name,
@@ -1001,6 +1037,7 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
     const q = aiFoodQuery.trim();
     if (!q) return;
     if (!gate.trim()) {
+      setShowKeyInput(true);
       setLabelHint({
         found: false,
         name: q,
@@ -1013,7 +1050,7 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
         portionNote: '',
         sourceUrl: '',
         sourceTitle: '',
-        message: '先輸入個人密碼。',
+        message: '請先貼入 OpenRouter API Key（sk-or-v1-...）。',
       });
       return;
     }
@@ -1039,8 +1076,10 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
     } catch (err: any) {
       console.error(err);
       const raw = String(err?.message || err);
-      const denied = raw.includes('GATE_REQUIRED');
-      const friendly = raw && !denied && !raw.includes('LOOKUP_FAILED') && !raw.includes('Origin') && !raw.includes('Failed to fetch') && raw.length < 90 ? raw : '';
+      const invalid = raw.includes('INVALID_KEY');
+      const denied = invalid || raw.includes('GATE_REQUIRED') || raw.includes('KEY_REQUIRED');
+      if (denied) setShowKeyInput(true);
+      const friendly = raw && !denied && !raw.includes('LOOKUP_FAILED') && !raw.includes('Origin') && !raw.includes('Failed to fetch') && raw.length < 110 ? raw : '';
       const missed: LabelLookup = {
         found: false,
         name: q,
@@ -1053,7 +1092,11 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
         portionNote: '',
         sourceUrl: '',
         sourceTitle: '',
-        message: denied ? '密碼唔啱。' : (friendly || '搜尋失敗。數字留空，可以開 Google 或者自己填。'),
+        message: invalid
+          ? 'OpenRouter API Key 無效或已過期，請重新貼入。'
+          : denied
+            ? '請先貼入 OpenRouter API Key（sk-or-v1-...）。'
+            : (friendly || 'AI 估算失敗。數字留空，可以開 Google 或者自己填。'),
       };
       setLabelHint(missed);
       setNewFood({
@@ -1239,24 +1282,42 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
 
       {/* AI text + Google */}
       <div className="bg-white rounded-3xl p-5 shadow-sm border border-indigo-100 space-y-3">
-        <div className="flex items-center gap-2">
-          <Sparkles className="w-5 h-5 text-indigo-600" />
-          <div>
-            <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest">Search label</h3>
-            <p className="text-[10px] text-slate-400 font-bold">Packaged food → web label, you confirm, then log</p>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-5 h-5 text-indigo-600" />
+            <div>
+              <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest">AI Search Macros</h3>
+              <p className="text-[10px] text-slate-400 font-bold">OpenRouter 香港直連（免 Netlify）· 確認先入帳</p>
+            </div>
           </div>
+          {gate.trim() && (
+            <button
+              type="button"
+              onClick={() => setShowKeyInput(v => !v)}
+              className="text-[11px] font-bold text-indigo-600 shrink-0"
+            >
+              {showKeyInput ? '收起 Key' : '更改 Key'}
+            </button>
+          )}
         </div>
-        <input
-          type="password"
-          autoComplete="current-password"
-          className="w-full p-3 bg-slate-50 border rounded-xl font-bold text-sm"
-          placeholder="個人密碼，只留喺呢部手機"
-          value={gate}
-          onChange={e => {
-            setGate(e.target.value);
-            saveFittrackerGate(e.target.value);
-          }}
-        />
+        {(!gate.trim() || showKeyInput) && (
+          <div className="space-y-1.5">
+            <input
+              type="password"
+              autoComplete="off"
+              className="w-full p-3 bg-slate-50 border rounded-xl font-bold text-sm"
+              placeholder="貼入 OpenRouter API Key（sk-or-v1-...，只留喺呢部機）"
+              value={gate}
+              onChange={e => {
+                setGate(e.target.value);
+                saveFittrackerGate(e.target.value);
+              }}
+            />
+            <p className="text-[11px] text-slate-400 font-semibold">
+              免信用卡免費開 Key：<a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" className="text-indigo-600 underline">openrouter.ai/keys</a>（自動支援 Gemini Flash 及 $0 免費模型）
+            </p>
+          </div>
+        )}
         <div className="flex flex-col sm:flex-row gap-2">
           <input
             className="flex-1 p-3 bg-slate-50 border rounded-xl font-bold text-sm"
@@ -1299,17 +1360,19 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
               <button onClick={() => { if (!gate.trim()) return; scanModeRef.current = 'dish'; setScanMode('dish'); scanInputRef.current?.click(); }} disabled={isAiScanning || !gate.trim()} className="flex-1 md:flex-none flex items-center justify-center space-x-2 px-4 py-3 bg-indigo-50 text-indigo-700 border border-indigo-100 rounded-xl font-black text-[10px] uppercase tracking-widest disabled:opacity-40"><Camera className="w-4 h-4" /><span>影食物</span></button>
             </div>
             </div>
-            <input
-              type="password"
-              autoComplete="current-password"
-              className="w-full p-3 bg-slate-50 border rounded-xl font-bold text-sm"
-              placeholder="個人密碼。冇密碼唔可以影相。"
-              value={gate}
-              onChange={(e) => {
-                setGate(e.target.value);
-                saveFittrackerGate(e.target.value);
-              }}
-            />
+            {(!gate.trim() || showKeyInput) && (
+              <input
+                type="password"
+                autoComplete="off"
+                className="w-full p-3 bg-slate-50 border rounded-xl font-bold text-sm"
+                placeholder="貼入 OpenRouter API Key（sk-or-v1-...，冇 Key 唔可以影相）"
+                value={gate}
+                onChange={(e) => {
+                  setGate(e.target.value);
+                  saveFittrackerGate(e.target.value);
+                }}
+              />
+            )}
             <input
               className="w-full p-3 bg-slate-50 border rounded-xl font-bold text-sm"
               placeholder="可選補充：半碟白飯、蒸魚、少油。寫完再影。"
@@ -1697,17 +1760,44 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
       )}
 
       {photoOpen && (
-        <div className="fixed inset-0 z-[80] bg-black/40 flex items-end sm:items-center justify-center p-4" onClick={() => setPhotoOpen(false)}>
+        <div className="fixed inset-0 z-[80] bg-black/40 flex items-end sm:items-center justify-center p-4" onClick={() => !isAiScanning && setPhotoOpen(false)}>
           <div className="bg-white rounded-[26px] w-full max-w-md p-5 space-y-3" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold">Photo</h2>
-              <button type="button" onClick={() => setPhotoOpen(false)} className="p-2 text-[#8E8E93]"><X className="w-5 h-5" /></button>
+              <div className="flex items-center gap-2">
+                <h2 className="text-lg font-bold">AI 相片估卡路里</h2>
+                {gate.trim() && (
+                  <button type="button" onClick={() => setShowKeyInput(v => !v)} className="text-xs font-semibold text-[#1A3A6B]">
+                    {showKeyInput ? '收起 Key' : '更改 Key'}
+                  </button>
+                )}
+              </div>
+              <button type="button" disabled={isAiScanning} onClick={() => setPhotoOpen(false)} className="p-2 text-[#8E8E93]"><X className="w-5 h-5" /></button>
             </div>
-            <input type="password" autoComplete="current-password" className="w-full p-3 bg-[#F3F3F5] rounded-xl font-semibold text-sm" placeholder="個人密碼，只留喺呢部手機" value={gate} onChange={e => { setGate(e.target.value); saveFittrackerGate(e.target.value); }} />
-            <input className="w-full p-3 bg-[#F3F3F5] rounded-xl font-semibold text-sm" placeholder="可選補充：半碟、少油" maxLength={180} value={photoNote} onChange={e => { photoNoteRef.current = e.target.value; setPhotoNote(e.target.value); }} />
-            <select className="w-full p-3 bg-[#F3F3F5] rounded-xl font-semibold text-sm" value={selectedMeal} onChange={e => setSelectedMeal(e.target.value as MealType)}>
+            {(!gate.trim() || showKeyInput) && (
+              <div className="space-y-1">
+                <input
+                  type="password"
+                  autoComplete="off"
+                  className="w-full p-3 bg-[#F3F3F5] rounded-xl font-semibold text-sm outline-none"
+                  placeholder="貼入 OpenRouter Key (sk-or-v1-...)"
+                  value={gate}
+                  onChange={e => { setGate(e.target.value); saveFittrackerGate(e.target.value); }}
+                />
+                <p className="text-[11px] text-[#8E8E93] px-1">
+                  免費攞 Key：<a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" className="text-[#1A3A6B] underline font-semibold">openrouter.ai/keys</a>（只儲喺呢部機，免 Netlify）
+                </p>
+              </div>
+            )}
+            <input className="w-full p-3 bg-[#F3F3F5] rounded-xl font-semibold text-sm outline-none" placeholder="可選補充：半碟、少油、走汁" maxLength={180} disabled={isAiScanning} value={photoNote} onChange={e => { photoNoteRef.current = e.target.value; setPhotoNote(e.target.value); }} />
+            <select className="w-full p-3 bg-[#F3F3F5] rounded-xl font-semibold text-sm outline-none" disabled={isAiScanning} value={selectedMeal} onChange={e => setSelectedMeal(e.target.value as MealType)}>
               {MEAL_TYPES.map(m => <option key={m} value={m}>{m}</option>)}
             </select>
+            {isAiScanning && (
+              <div className="flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#EEF2F7] text-[#1A3A6B] text-xs font-bold">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>AI 分析緊張相（約 3–8 秒）…</span>
+              </div>
+            )}
             <div className="grid grid-cols-3 gap-2">
               <button type="button" disabled={!gate.trim() || isAiScanning} onClick={() => { scanModeRef.current = 'dish'; setScanMode('dish'); libraryInputRef.current?.click(); }} className="py-3 rounded-xl bg-[#F3F3F5] text-xs font-semibold disabled:opacity-40">相簿</button>
               <button type="button" disabled={!gate.trim() || isAiScanning} onClick={() => { scanModeRef.current = 'label'; setScanMode('label'); scanInputRef.current?.click(); }} className="py-3 rounded-xl bg-[#F3F3F5] text-xs font-semibold disabled:opacity-40">標籤</button>
