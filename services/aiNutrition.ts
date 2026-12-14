@@ -33,24 +33,21 @@ const PAID_FLASH_MODELS = [
   'google/gemini-2.5-flash-lite',
 ];
 
-const FREE_TEXT_MODELS = [
-  'openrouter/free',
-  'nvidia/nemotron-3.5-lightning:free',
-  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
-  'google/gemma-4-26b-a4b-it:free',
-  'google/gemma-4-31b-it:free',
-  'nvidia/nemotron-3-ultra-550b-a55b:free',
-  'meta/muse-ember-1.1:free',
+const FREE_TEXT_WAVES: string[][] = [
+  ['nvidia/nemotron-3.5-lightning:free', 'google/gemma-4-26b-a4b-it:free'],
+  ['meta/muse-ember-1.1:free', 'recursive/flint-v1.1:free'],
+  ['openrouter/free', 'google/gemma-4-31b-it:free'],
+  ['nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'liquid/lfm-3-1.7b:free'],
 ];
 
-const FREE_VISION_MODELS = [
-  'openrouter/free',
-  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
-  'nvidia/nemotron-3.5-super-vl:free',
-  'google/gemma-4-26b-a4b-it:free',
-  'google/gemma-4-31b-it:free',
-  'meta/muse-ember-1.1:free',
+const FREE_VISION_WAVES: string[][] = [
+  ['google/gemma-4-26b-a4b-it:free', 'meta/muse-ember-1.1:free'],
+  ['nvidia/nemotron-3.5-super-vl:free', 'google/gemma-4-31b-it:free'],
+  ['openrouter/free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'],
 ];
+
+// Avoid repeating 402 paid-model probes for 5 minutes when an account has $0 credit
+let paidZeroCreditCache: { key: string; until: number } | null = null;
 
 const JSON_SHAPE = `{"found": boolean, "name": string, "calories": number, "protein": number, "carbs": number, "fats": number, "baseAmount": number, "unit": string, "portionNote": string}`;
 
@@ -71,6 +68,7 @@ export function readAiApiKey(): string {
 }
 
 export function saveAiApiKey(value: string): void {
+  paidZeroCreditCache = null;
   try {
     const trimmed = value.trim();
     if (trimmed) {
@@ -222,16 +220,146 @@ ${JSON_SHAPE}`;
   return `${base}\n\nUser note about portion / hidden items / cooking method (scale macros to match this note; a clearly readable printed nutrition label still wins): ${cleaned}`;
 }
 
-function modelsForTier(tier: AiModelTier, kind: 'text' | 'vision'): string[] {
-  const freePool = kind === 'vision' ? FREE_VISION_MODELS : FREE_TEXT_MODELS;
-  if (tier === 'free') {
-    return [...freePool];
-  }
-  return [...PAID_FLASH_MODELS, ...freePool];
+interface SingleAttemptResult {
+  ok: boolean;
+  raw?: any;
+  modelUsed?: string;
+  fatal?: 'INVALID_KEY';
+  status?: number;
+  reason?: string;
 }
 
-function isFreeModelId(model: string): boolean {
-  return model === 'openrouter/free' || model.endsWith(':free');
+interface WaveResult {
+  ok: boolean;
+  raw?: any;
+  modelUsed?: string;
+  fatal?: 'INVALID_KEY';
+  failures?: string[];
+}
+
+async function attemptSingleModel(
+  key: string,
+  model: string,
+  messages: any[],
+  perModelTimeoutMs: number,
+  outerSignal: AbortSignal
+): Promise<SingleAttemptResult> {
+  if (outerSignal.aborted) {
+    return { ok: false, reason: `${model}: timeout` };
+  }
+
+  const localController = new AbortController();
+  const onOuterAbort = () => localController.abort();
+  outerSignal.addEventListener('abort', onOuterAbort, { once: true });
+  const timer = setTimeout(() => localController.abort(), perModelTimeoutMs);
+
+  try {
+    const sendRequest = (disableReasoning: boolean) =>
+      fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json',
+          'HTTP-Referer': typeof window !== 'undefined' ? window.location.origin : 'https://0xckhong.github.io',
+          'X-Title': 'FitTracker',
+        },
+        body: JSON.stringify({
+          model,
+          messages,
+          temperature: 0.2,
+          max_tokens: disableReasoning ? 512 : 1536,
+          ...(disableReasoning ? { reasoning: { enabled: false } } : {}),
+        }),
+        signal: localController.signal,
+      });
+
+    let response = await sendRequest(true);
+    let payload = await response.json().catch(() => ({}));
+
+    // If an upstream provider rejects `reasoning: { enabled: false }`, retry once without it
+    if (response.status === 400 && /reasoning|unsupported|invalid/i.test(String(payload?.error?.message || ''))) {
+      response = await sendRequest(false);
+      payload = await response.json().catch(() => ({}));
+    }
+
+    if (response.status === 401) {
+      return { ok: false, fatal: 'INVALID_KEY', status: 401, reason: 'INVALID_KEY' };
+    }
+
+    if (!response.ok) {
+      const errMsg = String(payload?.error?.message || payload?.error?.metadata?.raw || response.status).slice(0, 140);
+      return { ok: false, status: response.status, reason: `${model} (${response.status}): ${errMsg}` };
+    }
+
+    const msg = payload?.choices?.[0]?.message || {};
+    const content = msg?.content;
+    const text = Array.isArray(content)
+      ? content.map((part: any) => part?.text || '').join('\n')
+      : String(content || '');
+
+    let parsed = parseModelJson(text);
+    if (!parsed && typeof msg?.reasoning === 'string') {
+      parsed = parseModelJson(msg.reasoning);
+    }
+    if (!parsed) {
+      return { ok: false, reason: `${model}: invalid_json` };
+    }
+
+    return { ok: true, raw: parsed, modelUsed: String(payload?.model || model) };
+  } catch (err: any) {
+    if (localController.signal.aborted) {
+      return { ok: false, reason: `${model}: timeout` };
+    }
+    return { ok: false, reason: `${model}: ${String(err?.message || err).slice(0, 80)}` };
+  } finally {
+    clearTimeout(timer);
+    outerSignal.removeEventListener('abort', onOuterAbort);
+  }
+}
+
+async function raceModelWave(
+  key: string,
+  waveModels: string[],
+  messages: any[],
+  perModelTimeoutMs: number,
+  outerSignal: AbortSignal
+): Promise<WaveResult> {
+  const waveController = new AbortController();
+  const onOuterAbort = () => waveController.abort();
+  outerSignal.addEventListener('abort', onOuterAbort, { once: true });
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let remaining = waveModels.length;
+    const failures: string[] = [];
+
+    const finish = (result: WaveResult) => {
+      if (settled) return;
+      settled = true;
+      waveController.abort();
+      outerSignal.removeEventListener('abort', onOuterAbort);
+      resolve(result);
+    };
+
+    waveModels.forEach((model) => {
+      attemptSingleModel(key, model, messages, perModelTimeoutMs, waveController.signal).then((res) => {
+        if (settled) return;
+        if (res.ok) {
+          finish({ ok: true, raw: res.raw, modelUsed: res.modelUsed });
+          return;
+        }
+        if (res.fatal === 'INVALID_KEY') {
+          finish({ ok: false, fatal: 'INVALID_KEY', failures: [res.reason || 'INVALID_KEY'] });
+          return;
+        }
+        failures.push(res.reason || `${model}: failed`);
+        remaining -= 1;
+        if (remaining <= 0) {
+          finish({ ok: false, failures });
+        }
+      });
+    });
+  });
 }
 
 async function callOpenRouter(
@@ -247,79 +375,46 @@ async function callOpenRouter(
   }
 
   const activeTier = tier || readAiModelTier();
-  const models = modelsForTier(activeTier, kind);
+  const perModelTimeoutMs = kind === 'vision' ? 15000 : 11000;
   const failures: string[] = [];
-  let skipPaid = false;
 
-  for (const model of models) {
-    if (signal.aborted) throw new Error('ABORTED');
-    if (skipPaid && !isFreeModelId(model)) continue;
-    try {
-      const sendRequest = (withLowReasoning: boolean) =>
-        fetch('https://openrouter.ai/api/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${key}`,
-            'Content-Type': 'application/json',
-            'HTTP-Referer': typeof window !== 'undefined' ? window.location.origin : 'https://0xckhong.github.io',
-            'X-Title': 'FitTracker',
-          },
-          body: JSON.stringify({
-            model,
-            messages,
-            temperature: 0.2,
-            max_tokens: 2048,
-            ...(withLowReasoning ? { reasoning: { effort: 'low' } } : {}),
-          }),
-          signal,
-        });
+  // 1) Try fast paid Flash models first if in 'auto' mode and account isn't known $0 credit
+  const isKnownZeroCredit =
+    paidZeroCreditCache !== null &&
+    paidZeroCreditCache.key === key &&
+    paidZeroCreditCache.until > Date.now();
 
-      let response = await sendRequest(true);
-      let payload = await response.json().catch(() => ({}));
-
-      // If an upstream provider rejects the `reasoning` parameter (HTTP 400), retry once without it
-      if (response.status === 400 && /reasoning/i.test(String(payload?.error?.message || ''))) {
-        response = await sendRequest(false);
-        payload = await response.json().catch(() => ({}));
+  if (activeTier !== 'free' && !isKnownZeroCredit) {
+    for (const model of PAID_FLASH_MODELS) {
+      if (signal.aborted) break;
+      const res = await attemptSingleModel(key, model, messages, perModelTimeoutMs, signal);
+      if (res.ok) {
+        paidZeroCreditCache = null;
+        return { raw: res.raw, modelUsed: res.modelUsed };
       }
-
-      if (response.status === 401) {
+      if (res.fatal === 'INVALID_KEY') {
         throw new Error('INVALID_KEY');
       }
-
-      if (!response.ok) {
-        const errMsg = String(payload?.error?.message || payload?.error?.metadata?.raw || response.status).slice(0, 160);
-        failures.push(`${model} (${response.status}): ${errMsg}`);
-        if (response.status === 402 && !isFreeModelId(model)) {
-          skipPaid = true;
-        }
-        continue;
+      failures.push(res.reason || `${model}: failed`);
+      if (res.status === 402) {
+        paidZeroCreditCache = { key, until: Date.now() + 5 * 60_000 };
+        break;
       }
-
-      const msg = payload?.choices?.[0]?.message || {};
-      const content = msg?.content;
-      const text = Array.isArray(content)
-        ? content.map((part: any) => part?.text || '').join('\n')
-        : String(content || '');
-
-      let parsed = parseModelJson(text);
-      if (!parsed && typeof msg?.reasoning === 'string') {
-        parsed = parseModelJson(msg.reasoning);
-      }
-      if (!parsed) {
-        failures.push(`${model}: invalid_json`);
-        continue;
-      }
-      return { raw: parsed, modelUsed: String(payload?.model || model) };
-    } catch (err: any) {
-      if (err?.message === 'INVALID_KEY' || err?.message === 'KEY_REQUIRED') {
-        throw err;
-      }
-      if (signal.aborted || String(err?.name || '').includes('Abort')) {
-        throw new Error('ABORTED');
-      }
-      failures.push(`${model}: ${String(err?.message || err).slice(0, 80)}`);
     }
+  }
+
+  // 2) Race diverse $0 free models in parallel pairs so one slow/rate-limited node never stalls the request
+  const waves = kind === 'vision' ? FREE_VISION_WAVES : FREE_TEXT_WAVES;
+  for (const wave of waves) {
+    if (signal.aborted) break;
+    const waveRes = await raceModelWave(key, wave, messages, perModelTimeoutMs, signal);
+    if (waveRes.ok) {
+      return { raw: waveRes.raw, modelUsed: waveRes.modelUsed };
+    }
+    if (waveRes.fatal === 'INVALID_KEY') {
+      throw new Error('INVALID_KEY');
+    }
+    failures.push(...(waveRes.failures || []));
   }
 
   const joined = failures.join(' | ');
@@ -328,6 +423,9 @@ async function callOpenRouter(
   }
   if (/rate limit|429|temporarily rate-limited/i.test(joined)) {
     throw new Error('免費模型暫時繁忙（Rate Limit），請等 10 秒再試，或者喺 OpenRouter 入少少 Credit 用極速 Gemini Flash。');
+  }
+  if (signal.aborted || /timeout/i.test(joined)) {
+    throw new Error('免費 AI 節點回應逾時，請再試一次，或者喺 OpenRouter 增值 US$5 改用極速 Gemini Flash。');
   }
   if (/credits|402|insufficient/i.test(joined)) {
     throw new Error('OpenRouter 免費額度未開或餘額不足：請去 openrouter.ai/settings/privacy 開啟免費模型，或增值少少 Credit。');
