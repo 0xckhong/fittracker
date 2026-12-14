@@ -1762,11 +1762,11 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
             )}
 
             <div className="space-y-3">
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs text-[#57534E] mb-1">日期</label>
                 <input
                   type="date"
-                  className="w-full px-2.5 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded font-mono text-sm outline-none focus:border-[#171717]"
+                  className="block w-full max-w-full min-w-0 box-border appearance-none px-2.5 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded font-mono text-sm outline-none focus:border-[#171717]"
                   value={logDate}
                   onChange={(e) => setLogDate(e.target.value)}
                 />

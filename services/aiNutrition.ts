@@ -29,15 +29,27 @@ const LEGACY_GATE_STORAGE = 'fittracker_gate';
 
 const PAID_FLASH_MODELS = [
   'google/gemini-3.8-flash',
+  'google/gemini-3.5-flash-lite',
   'google/gemini-2.5-flash-lite',
 ];
 
-const FREE_VISION_MODELS = [
-  'google/gemma-4-31b-it:free',
-  'google/gemma-4-26b-a4b-it:free',
-  'meta/muse-ember-1.1:free',
-  'nvidia/nemotron-3.5-super-vl:free',
+const FREE_TEXT_MODELS = [
   'openrouter/free',
+  'nvidia/nemotron-3.5-lightning:free',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+  'google/gemma-4-26b-a4b-it:free',
+  'google/gemma-4-31b-it:free',
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'meta/muse-ember-1.1:free',
+];
+
+const FREE_VISION_MODELS = [
+  'openrouter/free',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+  'nvidia/nemotron-3.5-super-vl:free',
+  'google/gemma-4-26b-a4b-it:free',
+  'google/gemma-4-31b-it:free',
+  'meta/muse-ember-1.1:free',
 ];
 
 const JSON_SHAPE = `{"found": boolean, "name": string, "calories": number, "protein": number, "carbs": number, "fats": number, "baseAmount": number, "unit": string, "portionNote": string}`;
@@ -210,18 +222,24 @@ ${JSON_SHAPE}`;
   return `${base}\n\nUser note about portion / hidden items / cooking method (scale macros to match this note; a clearly readable printed nutrition label still wins): ${cleaned}`;
 }
 
-function modelsForTier(tier: AiModelTier): string[] {
+function modelsForTier(tier: AiModelTier, kind: 'text' | 'vision'): string[] {
+  const freePool = kind === 'vision' ? FREE_VISION_MODELS : FREE_TEXT_MODELS;
   if (tier === 'free') {
-    return [...FREE_VISION_MODELS];
+    return [...freePool];
   }
-  return [...PAID_FLASH_MODELS, ...FREE_VISION_MODELS];
+  return [...PAID_FLASH_MODELS, ...freePool];
+}
+
+function isFreeModelId(model: string): boolean {
+  return model === 'openrouter/free' || model.endsWith(':free');
 }
 
 async function callOpenRouter(
   apiKey: string,
   messages: any[],
   signal: AbortSignal,
-  tier?: AiModelTier
+  tier?: AiModelTier,
+  kind: 'text' | 'vision' = 'text'
 ): Promise<{ raw: any; modelUsed: string }> {
   const key = apiKey.trim();
   if (!key) {
@@ -229,11 +247,13 @@ async function callOpenRouter(
   }
 
   const activeTier = tier || readAiModelTier();
-  const models = modelsForTier(activeTier);
+  const models = modelsForTier(activeTier, kind);
   const failures: string[] = [];
+  let skipPaid = false;
 
   for (const model of models) {
     if (signal.aborted) throw new Error('ABORTED');
+    if (skipPaid && !isFreeModelId(model)) continue;
     try {
       const sendRequest = (withLowReasoning: boolean) =>
         fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -270,6 +290,9 @@ async function callOpenRouter(
       if (!response.ok) {
         const errMsg = String(payload?.error?.message || payload?.error?.metadata?.raw || response.status).slice(0, 160);
         failures.push(`${model} (${response.status}): ${errMsg}`);
+        if (response.status === 402 && !isFreeModelId(model)) {
+          skipPaid = true;
+        }
         continue;
       }
 
@@ -323,13 +346,14 @@ export async function lookupNutritionLabel(
   if (!key) throw new Error('KEY_REQUIRED');
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 32000);
+  const timer = setTimeout(() => controller.abort(), 40000);
   try {
     const { raw, modelUsed } = await callOpenRouter(
       key,
       [{ role: 'user', content: buildTextPrompt(query) }],
       controller.signal,
-      tierOverride
+      tierOverride,
+      'text'
     );
 
     const macros = macrosOf(raw);
@@ -388,7 +412,7 @@ export async function estimateFromPhoto(
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 38000);
+  const timer = setTimeout(() => controller.abort(), 42000);
   try {
     const prompt = buildPhotoPrompt(mode, note);
     const { raw, modelUsed } = await callOpenRouter(
@@ -403,7 +427,8 @@ export async function estimateFromPhoto(
         },
       ],
       controller.signal,
-      tierOverride
+      tierOverride,
+      'vision'
     );
 
     const macros = macrosOf(raw);
