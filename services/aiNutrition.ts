@@ -34,10 +34,10 @@ const PAID_FLASH_MODELS = [
 ];
 
 const FREE_TEXT_WAVES: string[][] = [
-  ['nvidia/nemotron-3.5-lightning:free', 'google/gemma-4-26b-a4b-it:free'],
-  ['meta/muse-ember-1.1:free', 'recursive/flint-v1.1:free'],
-  ['openrouter/free', 'google/gemma-4-31b-it:free'],
-  ['nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'liquid/lfm-3-1.7b:free'],
+  ['google/gemma-4-26b-a4b-it:free', 'meta/muse-ember-1.1:free'],
+  ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free'],
+  ['openrouter/free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'],
+  ['recursive/flint-v1.1:free', 'nvidia/nemotron-3-ultra-550b-a55b:free'],
 ];
 
 const FREE_VISION_WAVES: string[][] = [
@@ -49,6 +49,7 @@ const FREE_VISION_WAVES: string[][] = [
 // Avoid repeating 402 paid-model probes for 5 minutes when an account has $0 credit
 let paidZeroCreditCache: { key: string; until: number } | null = null;
 
+const TEXT_JSON_SHAPE = `{"name": string, "calories": number, "protein": number, "carbs": number, "fats": number, "baseAmount": number, "unit": string, "portionNote": string}`;
 const JSON_SHAPE = `{"found": boolean, "name": string, "calories": number, "protein": number, "carbs": number, "fats": number, "baseAmount": number, "unit": string, "portionNote": string}`;
 
 export function readAiApiKey(): string {
@@ -118,10 +119,21 @@ function num(value: unknown): number {
 }
 
 function macrosOf(raw: any) {
-  const protein = Math.round(num(raw?.protein) * 10) / 10;
-  const carbs = Math.round(num(raw?.carbs) * 10) / 10;
-  const fats = Math.round(num(raw?.fats) * 10) / 10;
-  let calories = Math.round(num(raw?.calories));
+  const src =
+    raw && typeof raw === 'object'
+      ? raw.calories !== undefined ||
+        raw.kcal !== undefined ||
+        raw.protein !== undefined ||
+        raw.carbs !== undefined ||
+        raw.fats !== undefined ||
+        raw.fat !== undefined
+        ? raw
+        : raw.macros || raw.nutrition || raw.nutrients || raw.total || raw
+      : {};
+  const protein = Math.round(num(src?.protein ?? src?.proteins ?? src?.protein_g ?? src?.proteinGrams) * 10) / 10;
+  const carbs = Math.round(num(src?.carbs ?? src?.carbohydrates ?? src?.carbohydrate ?? src?.carbs_g ?? src?.carb) * 10) / 10;
+  const fats = Math.round(num(src?.fats ?? src?.fat ?? src?.total_fat ?? src?.totalFat ?? src?.fat_g) * 10) / 10;
+  let calories = Math.round(num(src?.calories ?? src?.kcal ?? src?.energy_kcal ?? src?.energy ?? src?.cal));
   if (calories <= 0 && (protein > 0 || carbs > 0 || fats > 0)) {
     calories = Math.round(protein * 4 + carbs * 4 + fats * 9);
   }
@@ -172,20 +184,23 @@ function cleanNote(raw?: string): string {
 }
 
 function buildTextPrompt(query: string): string {
-  return `Estimate nutrition macros for this Hong Kong food or packaged product. Always return numbers. Do not refuse.
+  return `You are a Hong Kong dietitian. Estimate total nutrition macros for the meal/food below. ALWAYS return realistic positive numbers (> 0). NEVER return 0 for an actual meal or drink.
 
-User text: "${query}"
+User meal text: "${query}"
 
 Rules:
-- 一盒 / 一罐 / 一支 plus a stated ml/g size means ONE pack of that size (not a multipack unless written e.g. 6包裝). If standard nutrition is per 100g/100ml, scale to the user's pack size and state that in portionNote.
-- 走汁 means no sauce. 去皮 means no skin. 少甜, 少冰, 半份, 飲一半湯 apply when written.
-- A Hong Kong rice plate (碟頭飯), noodle bowl (米線/麵), or drink order is 1 serving, not 100g, unless the user wrote a gram weight.
-- Numbers must be plain numbers (not "23g"). calories should be close to protein*4 + carbs*4 + fats*9.
-- portionNote must be ONE short Traditional Chinese / Cantonese sentence stating the assumed portion.
-- Set found to false.
+- Users often write a whole Hong Kong combo meal in one Cantonese string without spaces (e.g. siu mei combo + rice modifier + salted egg + drink). Identify EVERY food and drink item, apply every modifier, and SUM all items into ONE combined total.
+- Cantonese modifiers: 去皮 / 皮走 / 走皮 = skinless; 走汁 = no sauce; 飯一半 / 走飯一半 / 半碗飯 / 少飯 = half rice; 走飯 = no rice; 半隻 = half; 少甜 = less sugar; 少冰 = less ice; 飲一半湯 = half soup.
+- 一盒 / 一罐 / 一支 plus a stated ml/g size means ONE pack of that size. Scale per-100g/100ml nutrition to that pack size.
+- A Hong Kong meal combo, rice plate, noodle bowl, or drink order is baseAmount: 1, unit: "serving" unless a specific gram weight is written.
+- Use plain numbers only (never "45g"). calories must approximately equal protein*4 + carbs*4 + fats*9.
+- portionNote: ONE short Traditional Chinese / Cantonese sentence listing the items and assumed portions summed.
 
-Return ONLY valid JSON (no markdown, no explanation):
-${JSON_SHAPE}`;
+Example output:
+{"name":"叉燒雞飯（走皮少飯）+ 凍檸茶少甜","calories":720,"protein":42,"carbs":82,"fats":24,"baseAmount":1,"unit":"serving","portionNote":"以去皮切雞、叉燒、半碗白飯及少甜凍檸茶合計估算。"}
+
+Return ONLY valid JSON matching this schema (no markdown, no extra text):
+${TEXT_JSON_SHAPE}`;
 }
 
 function buildPhotoPrompt(mode: 'label' | 'dish', note?: string): string {
@@ -242,7 +257,8 @@ async function attemptSingleModel(
   model: string,
   messages: any[],
   perModelTimeoutMs: number,
-  outerSignal: AbortSignal
+  outerSignal: AbortSignal,
+  requireNonZeroMacros: boolean
 ): Promise<SingleAttemptResult> {
   if (outerSignal.aborted) {
     return { ok: false, reason: `${model}: timeout` };
@@ -304,6 +320,10 @@ async function attemptSingleModel(
     if (!parsed) {
       return { ok: false, reason: `${model}: invalid_json` };
     }
+    const parsedMacros = macrosOf(parsed);
+    if (requireNonZeroMacros && !hasMacros(parsedMacros)) {
+      return { ok: false, reason: `${model}: zero_macros` };
+    }
 
     return { ok: true, raw: parsed, modelUsed: String(payload?.model || model) };
   } catch (err: any) {
@@ -322,7 +342,8 @@ async function raceModelWave(
   waveModels: string[],
   messages: any[],
   perModelTimeoutMs: number,
-  outerSignal: AbortSignal
+  outerSignal: AbortSignal,
+  requireNonZeroMacros: boolean
 ): Promise<WaveResult> {
   const waveController = new AbortController();
   const onOuterAbort = () => waveController.abort();
@@ -342,7 +363,14 @@ async function raceModelWave(
     };
 
     waveModels.forEach((model) => {
-      attemptSingleModel(key, model, messages, perModelTimeoutMs, waveController.signal).then((res) => {
+      attemptSingleModel(
+        key,
+        model,
+        messages,
+        perModelTimeoutMs,
+        waveController.signal,
+        requireNonZeroMacros
+      ).then((res) => {
         if (settled) return;
         if (res.ok) {
           finish({ ok: true, raw: res.raw, modelUsed: res.modelUsed });
@@ -375,7 +403,8 @@ async function callOpenRouter(
   }
 
   const activeTier = tier || readAiModelTier();
-  const perModelTimeoutMs = kind === 'vision' ? 15000 : 11000;
+  const perModelTimeoutMs = kind === 'vision' ? 15000 : 12000;
+  const requireNonZeroMacros = kind === 'text';
   const failures: string[] = [];
 
   // 1) Try fast paid Flash models first if in 'auto' mode and account isn't known $0 credit
@@ -387,7 +416,14 @@ async function callOpenRouter(
   if (activeTier !== 'free' && !isKnownZeroCredit) {
     for (const model of PAID_FLASH_MODELS) {
       if (signal.aborted) break;
-      const res = await attemptSingleModel(key, model, messages, perModelTimeoutMs, signal);
+      const res = await attemptSingleModel(
+        key,
+        model,
+        messages,
+        perModelTimeoutMs,
+        signal,
+        requireNonZeroMacros
+      );
       if (res.ok) {
         paidZeroCreditCache = null;
         return { raw: res.raw, modelUsed: res.modelUsed };
@@ -407,7 +443,14 @@ async function callOpenRouter(
   const waves = kind === 'vision' ? FREE_VISION_WAVES : FREE_TEXT_WAVES;
   for (const wave of waves) {
     if (signal.aborted) break;
-    const waveRes = await raceModelWave(key, wave, messages, perModelTimeoutMs, signal);
+    const waveRes = await raceModelWave(
+      key,
+      wave,
+      messages,
+      perModelTimeoutMs,
+      signal,
+      requireNonZeroMacros
+    );
     if (waveRes.ok) {
       return { raw: waveRes.raw, modelUsed: waveRes.modelUsed };
     }
