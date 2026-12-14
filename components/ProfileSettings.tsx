@@ -10,6 +10,7 @@ import {
   Loader2,
   Calculator,
   Copy,
+  Share2,
 } from 'lucide-react';
 import {
   UserProfile,
@@ -32,7 +33,12 @@ import {
   mergeSleepEntries,
   mergeHealthActivity,
 } from '../services/appleHealth';
-import { CloudConfig, CloudMeta, DEFAULT_CLOUD_REPO } from '../services/cloudBackup';
+import {
+  CloudConfig,
+  CloudMeta,
+  DEFAULT_CLOUD_REPO,
+  initCloudAppleHealthInbox,
+} from '../services/cloudBackup';
 import {
   AiModelTier,
   readAiApiKey,
@@ -144,10 +150,47 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   const [showHealthGuide, setShowHealthGuide] = useState(false);
   const [shortcutNotice, setShortcutNotice] = useState<string | null>(null);
   const [copiedCloudToken, setCopiedCloudToken] = useState(false);
+  const [shortcutLocale, setShortcutLocale] = useState<'zh-hk' | 'en' | 'zh-tw'>(() => {
+    if (typeof navigator !== 'undefined') {
+      const lang = (navigator.language || '').toLowerCase();
+      if (lang.startsWith('en')) return 'en';
+      if (lang.includes('tw')) return 'zh-tw';
+    }
+    return 'zh-hk';
+  });
+
+  const shortcutMeta = useMemo(() => {
+    if (shortcutLocale === 'en') {
+      return {
+        href: './fittracker-apple-health.shortcut',
+        filename: 'FitTracker-AppleHealth-EN.shortcut',
+        shortLabel: 'FitTracker-AppleHealth-EN',
+        langLabel: 'English iPhone',
+      };
+    }
+    if (shortcutLocale === 'zh-tw') {
+      return {
+        href: './fittracker-apple-health-zh-tw.shortcut',
+        filename: 'FitTracker-AppleHealth-TW.shortcut',
+        shortLabel: 'FitTracker-AppleHealth-TW',
+        langLabel: '繁體中文（台灣）iPhone',
+      };
+    }
+    return {
+      href: './fittracker-apple-health-zh-hk.shortcut',
+      filename: 'FitTracker-AppleHealth-HK.shortcut',
+      shortLabel: 'FitTracker-AppleHealth-HK',
+      langLabel: '繁體中文（香港）iPhone',
+    };
+  }, [shortcutLocale]);
+
+  const canNativeShareFiles = useMemo(() => {
+    return typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  }, []);
 
   const handleCopyCloudToken = async () => {
     const token = cloudConfig?.token?.trim();
-    if (!token) return;
+    if (!token) return false;
     let copied = false;
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -176,33 +219,54 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
     }
     if (copied) {
       setCopiedCloudToken(true);
-      setTimeout(() => setCopiedCloudToken(false), 2500);
+      setTimeout(() => setCopiedCloudToken(false), 3000);
     }
+    return copied;
   };
 
-  const handleDownloadShortcutFile = async () => {
+  const handleShortcutDownloadClick = () => {
     setShowHealthGuide(true);
+    const hasToken = Boolean(cloudConfig?.token?.trim());
+    if (hasToken && cloudConfig) {
+      void handleCopyCloudToken();
+      void initCloudAppleHealthInbox(cloudConfig).catch(() => {});
+    }
+    setShortcutNotice(
+      hasToken
+        ? `已開始下載 ${shortcutMeta.filename}（並已自動複製 GitHub Token 及初始化雲端收件匣）！下載後打開檔案匯入「捷徑」，喺第 2 格直接點「貼上 (Paste)」即可。`
+        : `已開始下載 ${shortcutMeta.filename}！提示：記得先喺上方「02 GitHub 私人雲端同步」填好 GitHub Token，匯入捷徑時要貼入同一條 Token。`
+    );
+  };
+
+  const handleShareShortcutFile = async () => {
+    setShowHealthGuide(true);
+    const hasToken = Boolean(cloudConfig?.token?.trim());
+    if (hasToken && cloudConfig) {
+      void handleCopyCloudToken();
+      void initCloudAppleHealthInbox(cloudConfig).catch(() => {});
+    }
     try {
-      const res = await fetch('./fittracker-apple-health.shortcut', { cache: 'no-store' });
+      const res = await fetch(`${shortcutMeta.href}?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
-      const url = URL.createObjectURL(
-        new Blob([blob], { type: 'application/octet-stream' })
-      );
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'FitTracker-AppleHealth.shortcut';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      const file = new File([blob], shortcutMeta.filename, {
+        type: 'application/octet-stream',
+      });
+      if (navigator.canShare && !navigator.canShare({ files: [file] })) {
+        throw new Error('unsupported');
+      }
+      await navigator.share({
+        title: shortcutMeta.shortLabel,
+        files: [file],
+      });
       setShortcutNotice(
-        '已觸發下載 FitTracker-AppleHealth.shortcut！點「Download」後，打開 iPhone「Files (檔案) → Downloads」點一下該檔案即可匯入捷徑（記得先喺 iPhone Settings → Apps → Shortcuts 開啟 Private Sharing）。'
+        '已打開分享選單：直接點「捷徑 (Shortcuts)」或「儲存至檔案 (Save to Files)」即可匯入！'
       );
-    } catch {
-      window.open('./fittracker-apple-health.shortcut', '_blank', 'noopener,noreferrer');
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
+      window.open(shortcutMeta.href, '_blank', 'noopener,noreferrer');
       setShortcutNotice(
-        '已開啟下載連結：儲存至 iPhone「Files → Downloads」後點開檔案即可匯入 Shortcuts。'
+        `已直接開啟 ${shortcutMeta.filename} 下載連結：儲存至「檔案 → 下載項目 (Files → Downloads)」後點一下檔案即可匯入。`
       );
     }
   };
@@ -1158,50 +1222,128 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
             )}
           </section>
 
-          {/* 03 · Apple Health Full Background Sync (Scheme B) */}
+          {/* 03 · Apple Health Cloud Sync v2 (Multi-Day Backfill & Step-by-Step Guide) */}
           <section className="border border-[#CFCBC0] bg-[#FAF9F6] rounded p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#DCDAD2]">
               <div className="flex items-baseline gap-2">
                 <span className="font-mono text-xs text-[#78716C]">03</span>
                 <h2 className="text-xs font-bold text-[#171717]">
-                  Apple Health 全自動背景同步（方案 B）
+                  Apple Health 雲端同步（一鍵補齊 7 日數據）
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setShowHealthGuide((v) => !v)}
-                className="font-mono text-xs text-[#171717] underline shrink-0"
+                className="font-mono text-xs font-semibold text-[#171717] underline shrink-0"
               >
-                {showHealthGuide ? '收起步驟' : '設定教學'}
+                {showHealthGuide ? '收起教學' : '詳細設定教學'}
               </button>
             </div>
 
             <p className="text-xs text-[#57534E] leading-relaxed">
-              透過 iPhone 內置「捷徑」每日定時喺背景讀取 <span className="font-semibold text-[#171717]">體重、體脂、睡眠、步數、活動能量及運動時間</span>，靜默寫入私人 GitHub 倉庫 <code className="font-mono bg-[#ECEBE4] px-1 rounded-sm">apple-health.json</code>；喺 iPhone 或 Mac mini 一開 App 即自動合併。
+              透過 iPhone 內置「捷徑 (Shortcuts)」一次過讀取{' '}
+              <span className="font-semibold text-[#171717]">
+                最近 7 日步數、動態能量、運動分鐘、過夜睡眠，以及最近 30 日體重與體脂率
+              </span>
+              ，上傳至私人 GitHub 倉庫{' '}
+              <code className="font-mono bg-[#ECEBE4] px-1 rounded-sm">apple-health.json</code>
+              ；喺 iPhone 或 Mac 一開 App 即自動合併。
             </p>
+
+            {/* Live Prerequisites Checklist */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+              <div
+                className={`px-2.5 py-1.5 rounded-sm border flex items-center gap-1.5 ${
+                  cloudConfig?.token?.trim()
+                    ? 'bg-[#EDF3EC] text-[#2E5A36] border-[#B8D4BC]'
+                    : 'bg-[#FBF3E4] text-[#8A5A19] border-[#E6CFA8]'
+                }`}
+              >
+                <span className="font-mono font-bold shrink-0">
+                  {cloudConfig?.token?.trim() ? '✓' : '1'}
+                </span>
+                <span className="truncate">
+                  {cloudConfig?.token?.trim()
+                    ? `已連接 Token（${cloudConfig.repo || DEFAULT_CLOUD_REPO}）`
+                    : '請先喺上方「02 雲端同步」貼入 GitHub Token'}
+                </span>
+              </div>
+              <div
+                className={`px-2.5 py-1.5 rounded-sm border flex items-center gap-1.5 ${
+                  Object.keys(healthActivity).length > 0
+                    ? 'bg-[#EDF3EC] text-[#2E5A36] border-[#B8D4BC]'
+                    : 'bg-[#F5F5F1] text-[#57534E] border-[#DCDAD2]'
+                }`}
+              >
+                <span className="font-mono font-bold shrink-0">
+                  {Object.keys(healthActivity).length > 0 ? '✓' : '2'}
+                </span>
+                <span className="truncate">
+                  {Object.keys(healthActivity).length > 0
+                    ? `已同步 ${Object.keys(healthActivity).length} 日健康活動紀錄`
+                    : '待首次同步（跑一次捷徑後撳「立即拉取」）'}
+                </span>
+              </div>
+            </div>
 
             {Object.keys(healthActivity).length > 0 && (() => {
               const latestKey = Object.keys(healthActivity).sort().slice(-1)[0];
               const latestAct = healthActivity[latestKey];
               return (
                 <p className="font-mono text-[11px] text-[#171717] bg-[#ECEBE4] px-2.5 py-1.5 rounded-sm">
-                  已同步 {Object.keys(healthActivity).length} 日活動紀錄 · 最新（{latestKey}）：
+                  最新同步（{latestKey}）：
                   {latestAct?.steps != null ? ` ${latestAct.steps.toLocaleString()} 步` : ''}
-                  {latestAct?.activeCalories != null ? ` · ${latestAct.activeCalories} kcal` : ''}
+                  {latestAct?.activeCalories != null ? ` · 動態 ${latestAct.activeCalories} kcal` : ''}
                   {latestAct?.exerciseMinutes != null ? ` · 運動 ${latestAct.exerciseMinutes}m` : ''}
                 </p>
               );
             })()}
 
+            {/* Step 0: iPhone System Language Selector */}
+            <div className="p-2.5 bg-[#F5F5F1] border border-[#DCDAD2] rounded space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <span className="text-xs font-bold text-[#171717]">
+                  先揀你部 iPhone 嘅系統語言：
+                </span>
+                <span className="text-[11px] text-[#78716C]">
+                  確保「尋找健康樣本」6 個項目自動填好唔會空白
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: 'zh-hk', label: '繁體中文 (香港)' },
+                    { id: 'en', label: 'English' },
+                    { id: 'zh-tw', label: '繁體中文 (台灣)' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setShortcutLocale(opt.id)}
+                    className={`py-1.5 px-2 rounded text-[11px] font-semibold border transition-colors ${
+                      shortcutLocale === opt.id
+                        ? 'bg-[#171717] text-[#F5F5F1] border-[#171717]'
+                        : 'bg-[#FAF9F6] text-[#57534E] border-[#CFCBC0] hover:border-[#171717]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Primary Actions */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={handleDownloadShortcutFile}
-                className="py-2 px-3 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold flex items-center justify-center gap-1.5 text-center"
+              <a
+                href={shortcutMeta.href}
+                download={shortcutMeta.filename}
+                onClick={handleShortcutDownloadClick}
+                className="py-2 px-3 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold flex items-center justify-center gap-1.5 text-center no-underline"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />
-                <span>下載 iPhone 捷徑檔 (.shortcut)</span>
-              </button>
+                <span>下載捷徑檔（{shortcutLocale === 'en' ? 'English' : shortcutLocale === 'zh-tw' ? '台灣中文' : '香港中文'}）</span>
+              </a>
               <button
                 type="button"
                 disabled={!cloudConfig?.token || appleHealthSyncState === 'syncing'}
@@ -1213,42 +1355,58 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                 ) : (
                   <RefreshCw className="w-3.5 h-3.5 shrink-0" />
                 )}
-                <span>初始化 / 拉取雲端健康數據</span>
+                <span>立即拉取雲端健康數據</span>
               </button>
             </div>
-            {cloudConfig?.token && (
-              <button
-                type="button"
-                onClick={handleCopyCloudToken}
-                className="w-full py-1.5 px-3 border border-[#CFCBC0] bg-[#F5F5F1] hover:border-[#171717] text-[#171717] rounded text-xs font-medium flex items-center justify-center gap-1.5"
-              >
-                {copiedCloudToken ? (
-                  <Check className="w-3.5 h-3.5 text-[#2E5A36] shrink-0" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>
-                  {copiedCloudToken
-                    ? '已複製 GitHub Token，可以直接貼入捷徑第 2 格'
-                    : '複製已儲存 GitHub Token（供貼入捷徑第 2 格）'}
-                </span>
-              </button>
-            )}
-            <p className="text-[11px] text-[#78716C]">
-              iOS 限制咗網頁唔可以直接用 <code className="font-mono">shortcuts://</code> 網址匯入非 iCloud 連結；下載後喺 iPhone{' '}
-              <span className="font-semibold text-[#171717]">Files → Downloads</span> 點一下檔案即可直接匯入（亦可於 Safari 開{' '}
-              <a
-                href="./fittracker-apple-health.shortcut"
-                download="FitTracker-AppleHealth.shortcut"
-                className="text-[#171717] underline font-medium"
-              >
-                直連檔案
-              </a>
-              ）。
-            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {canNativeShareFiles && (
+                <button
+                  type="button"
+                  onClick={handleShareShortcutFile}
+                  className="py-1.5 px-3 border border-[#CFCBC0] bg-[#F5F5F1] hover:border-[#171717] text-[#171717] rounded text-xs font-medium flex items-center justify-center gap-1.5"
+                >
+                  <Share2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>iPhone 分享選單直接匯入捷徑</span>
+                </button>
+              )}
+              {cloudConfig?.token && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyCloudToken()}
+                  className={`py-1.5 px-3 border border-[#CFCBC0] bg-[#F5F5F1] hover:border-[#171717] text-[#171717] rounded text-xs font-medium flex items-center justify-center gap-1.5 ${
+                    canNativeShareFiles ? '' : 'sm:col-span-2'
+                  }`}
+                >
+                  {copiedCloudToken ? (
+                    <Check className="w-3.5 h-3.5 text-[#2E5A36] shrink-0" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>
+                    {copiedCloudToken
+                      ? '已複製 GitHub Token（可貼入捷徑第 2 格）'
+                      : '複製 GitHub Token（供貼入捷徑第 2 格）'}
+                  </span>
+                </button>
+              )}
+            </div>
+
             {shortcutNotice && (
-              <div className="px-2.5 py-2 rounded text-xs font-medium border bg-[#EDF3EC] text-[#2E5A36] border-[#B8D4BC]">
+              <div className="px-2.5 py-2 rounded text-xs font-medium border bg-[#EDF3EC] text-[#2E5A36] border-[#B8D4BC] leading-relaxed">
                 {shortcutNotice}
+              </div>
+            )}
+
+            {appleHealthMessage && (
+              <div
+                className={`px-2.5 py-2 rounded text-xs font-medium border leading-relaxed ${
+                  appleHealthSyncState === 'error'
+                    ? 'bg-[#FDEBEC] text-[#9F2F2D] border-[#E6B8B7]'
+                    : 'bg-[#EDF3EC] text-[#2E5A36] border-[#B8D4BC]'
+                }`}
+              >
+                {appleHealthMessage}
               </div>
             )}
 
@@ -1287,47 +1445,197 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
             </div>
 
             {showHealthGuide && (
-              <div className="p-2.5 border border-[#CFCBC0] bg-[#F5F5F1] rounded space-y-1.5 text-xs text-[#171717] leading-relaxed">
-                <p className="font-bold">首次設定（只需做 1 次，約 1 分鐘）：</p>
-                <ol className="list-decimal ml-4 space-y-1 text-[11px] text-[#57534E]">
-                  <li>
-                    先去 iPhone <span className="font-semibold text-[#171717]">Settings → Apps → Shortcuts</span>，開啟{' '}
-                    <span className="font-semibold text-[#171717]">Private Sharing</span>（允許匯入檔案捷徑）。
-                  </li>
-                  <li>
-                    確保上方「02 GitHub 私人雲端同步」已填好 Token，再撳一次右邊{' '}
-                    <span className="font-semibold text-[#171717]">「初始化 / 拉取雲端健康數據」</span>。
-                  </li>
-                  <li>
-                    撳左邊 <span className="font-semibold text-[#171717]">「下載 iPhone 捷徑檔 (.shortcut)」</span> → 點彈出嘅{' '}
-                    <span className="font-semibold text-[#171717]">Download</span>，然後打開 iPhone{' '}
-                    <span className="font-semibold text-[#171717]">Files → Downloads</span> 點一下{' '}
-                    <code className="font-mono bg-[#ECEBE4] px-1">FitTracker-AppleHealth</code>，貼入同一條 GitHub Token 加入捷徑。
-                  </li>
-                  <li>
-                    喺 <span className="font-semibold text-[#171717]">Shortcuts</span> 點一下呢條捷徑試跑一次，彈出 Health 權限時揀{' '}
-                    <span className="font-semibold text-[#171717]">Turn On All → Allow</span>。
-                  </li>
-                  <li>
-                    去 Shortcuts 底部 <span className="font-semibold text-[#171717]">Automation</span> →{' '}
-                    <code className="font-mono bg-[#ECEBE4] px-1">+</code> →{' '}
-                    <span className="font-semibold text-[#171717]">Time of Day</span>（例如每日 09:00 及 23:30）→ 揀{' '}
-                    <span className="font-semibold text-[#171717]">Run Immediately</span> → 揀{' '}
-                    <code className="font-mono bg-[#ECEBE4] px-1">FitTracker-AppleHealth</code>。之後每日背景自動同步！
-                  </li>
-                </ol>
-              </div>
-            )}
+              <div className="p-3 border border-[#CFCBC0] bg-[#F5F5F1] rounded space-y-3 text-xs text-[#171717] leading-relaxed">
+                {/* Part A: Core 3-Step Setup */}
+                <div className="space-y-1.5">
+                  <p className="font-bold text-[#171717]">
+                    第一部分：基本連接（只需做 3 步，即刻同步最近 7 日數據）
+                  </p>
+                  <ol className="list-decimal ml-4 space-y-2 text-[11px] text-[#57534E]">
+                    <li>
+                      <span className="font-semibold text-[#171717]">開啟允許匯入捷徑檔（只需開 1 次）：</span>
+                      <br />
+                      {shortcutLocale === 'en' ? (
+                        <>
+                          打開 iPhone{' '}
+                          <span className="font-semibold text-[#171717]">
+                            Settings → Apps → Shortcuts
+                          </span>{' '}
+                          → 開啟{' '}
+                          <span className="font-semibold text-[#171717]">Private Sharing</span>
+                          （中文介面為「設定 → App → 捷徑 → 私人共享」）。
+                        </>
+                      ) : (
+                        <>
+                          打開 iPhone{' '}
+                          <span className="font-semibold text-[#171717]">
+                            設定 → App → 捷徑
+                          </span>{' '}
+                          → 開啟{' '}
+                          <span className="font-semibold text-[#171717]">「私人共享」</span>
+                          （英文介面為 <span className="font-mono">Settings → Apps → Shortcuts → Private Sharing</span>）。
+                        </>
+                      )}
+                      <br />
+                      <span className="text-[#78716C]">
+                        💡 如果「私人共享」灰咗開唔到：先打開一次 iPhone「捷徑 (Shortcuts)」App 隨便點行一條內置捷徑，再返去設定就開到。或者直接喺{' '}
+                        <span className="font-semibold text-[#171717]">Mac 下載並雙擊</span>{' '}
+                        上方捷徑檔加入 Mac 捷徑，iCloud 會自動同步條捷徑去你部 iPhone！
+                      </span>
+                    </li>
+                    <li>
+                      <span className="font-semibold text-[#171717]">匯入捷徑並貼上 GitHub Token：</span>
+                      <br />
+                      撳上方 <span className="font-semibold text-[#171717]">「下載捷徑檔」</span>（已自動幫你複製 GitHub Token；如喺 iPhone 主畫面 App 撳下載冇反應，請改撳{' '}
+                      <span className="font-semibold text-[#171717]">「iPhone 分享選單直接匯入捷徑」</span>）。
+                      <br />
+                      下載後喺 Safari 下載箭嘴或{' '}
+                      <span className="font-semibold text-[#171717]">
+                        {shortcutLocale === 'en' ? 'Files → Downloads' : '檔案 → 下載項目 (Files → Downloads)'}
+                      </span>{' '}
+                      點開 <code className="font-mono bg-[#ECEBE4] px-1">{shortcutMeta.shortLabel}</code> → 點{' '}
+                      <span className="font-semibold text-[#171717]">
+                        {shortcutLocale === 'en' ? 'Set Up Shortcut' : '「設定捷徑 (Set Up Shortcut)」'}
+                      </span>
+                      ：
+                      <ul className="list-disc ml-4 mt-1 space-y-0.5">
+                        <li>
+                          <span className="font-semibold text-[#171717]">第 1 頁（倉庫名）：</span>保持預設{' '}
+                          <code className="font-mono bg-[#ECEBE4] px-1">
+                            {cloudConfig?.repo || DEFAULT_CLOUD_REPO}
+                          </code>
+                          ，直接撳「下一步 (Next)」。
+                        </li>
+                        <li>
+                          <span className="font-semibold text-[#171717]">第 2 頁（GitHub Token）：</span>長按輸入格點{' '}
+                          <span className="font-semibold text-[#171717]">「貼上 (Paste)」</span> 貼入 Token，再撳{' '}
+                          <span className="font-semibold text-[#171717]">
+                            {shortcutLocale === 'en' ? 'Add Shortcut' : '「加入捷徑 (Add Shortcut)」'}
+                          </span>
+                          。
+                        </li>
+                      </ul>
+                    </li>
+                    <li>
+                      <span className="font-semibold text-[#171717]">點一下試跑並授權健康數據：</span>
+                      <br />
+                      打開 iPhone <span className="font-semibold text-[#171717]">「捷徑 (Shortcuts)」</span> App，點一下啱啱加好嘅{' '}
+                      <code className="font-mono bg-[#ECEBE4] px-1">{shortcutMeta.shortLabel}</code>：
+                      <ul className="list-disc ml-4 mt-1 space-y-0.5">
+                        <li>
+                          彈出 Apple Health 權限時 → 點{' '}
+                          <span className="font-semibold text-[#171717]">
+                            {shortcutLocale === 'en'
+                              ? 'Turn On All → Allow'
+                              : '「開啟全部 (Turn On All)」→ 右上角「允許 (Allow)」'}
+                          </span>
+                          。
+                        </li>
+                        <li>
+                          彈出連線 <code className="font-mono">api.github.com</code> 時 → 點{' '}
+                          <span className="font-semibold text-[#171717]">
+                            {shortcutLocale === 'en' ? 'Always Allow' : '「永遠允許 (Always Allow)」'}
+                          </span>
+                          。
+                        </li>
+                        <li>
+                          等 2–3 秒跑完（冇彈錯誤即代表成功上傳！如漏貼 Token 會直接彈中文提示），返嚟呢度撳上方{' '}
+                          <span className="font-semibold text-[#171717]">「立即拉取雲端健康數據」</span> 即刻完成同步！
+                        </li>
+                      </ul>
+                    </li>
+                  </ol>
+                </div>
 
-            {appleHealthMessage && (
-              <div
-                className={`px-2.5 py-2 rounded text-xs font-medium border ${
-                  appleHealthSyncState === 'error'
-                    ? 'bg-[#FDEBEC] text-[#9F2F2D] border-[#E6B8B7]'
-                    : 'bg-[#EDF3EC] text-[#2E5A36] border-[#B8D4BC]'
-                }`}
-              >
-                {appleHealthMessage}
+                {/* Part B: Demystified Optional Automation ("Time of Day") */}
+                <div className="pt-2.5 border-t border-[#DCDAD2] space-y-1.5">
+                  <p className="font-bold text-[#171717]">
+                    第二部分（選用）：想部 iPhone 每日自動喺背景同步？（「自動化」逐個畫面教學）
+                  </p>
+                  <p className="text-[11px] text-[#57534E] bg-[#ECEBE4] px-2.5 py-1.5 rounded-sm">
+                    <span className="font-semibold text-[#171717]">唔設呢步都完全用到！</span>{' '}
+                    因為新版捷徑每次點一下都會自動補齊<span className="font-semibold text-[#171717]">最近 7 日</span>步數/睡眠/消耗 +{' '}
+                    <span className="font-semibold text-[#171717]">30 日</span>體重/體脂，平時隔幾日隨手點一下條捷徑已經唔會漏數據。如果你想完全唔使自己撳，先跟下面 5 步設定每日定時執行：
+                  </p>
+                  <ol className="list-decimal ml-4 space-y-1.5 text-[11px] text-[#57534E]">
+                    <li>
+                      打開 iPhone <span className="font-semibold text-[#171717]">「捷徑 (Shortcuts)」</span> App，望最底嗰排分頁，點中間嘅{' '}
+                      <span className="font-semibold text-[#171717]">
+                        {shortcutLocale === 'en' ? 'Automation（自動化）' : '「自動化」(Automation)'}
+                      </span>
+                      。
+                    </li>
+                    <li>
+                      點畫面右上角 <code className="font-mono bg-[#ECEBE4] px-1 font-bold">＋</code> 號（如首次使用，點中間藍色{' '}
+                      <span className="font-semibold text-[#171717]">
+                        {shortcutLocale === 'en' ? 'New Automation' : '「新增自動化操作 (New Automation)」'}
+                      </span>
+                      ）。
+                    </li>
+                    <li>
+                      揀清單最頂第一項{' '}
+                      <span className="font-semibold text-[#171717]">
+                        {shortcutLocale === 'en' ? 'Time of Day（特定時間）' : '「特定時間」(Time of Day)'}
+                      </span>
+                      。
+                    </li>
+                    <li>
+                      喺時間設定頁揀好呢 3 樣嘢，然後點右上角{' '}
+                      <span className="font-semibold text-[#171717]">
+                        {shortcutLocale === 'en' ? 'Next' : '「下一步 (Next)」'}
+                      </span>
+                      ：
+                      <ul className="list-disc ml-4 mt-0.5 space-y-0.5">
+                        <li>
+                          <span className="font-semibold text-[#171717]">時間：</span>較去例如{' '}
+                          <code className="font-mono bg-[#ECEBE4] px-1">23:30</code>（每晚自動上傳全日紀錄；想朝早起身同步埋睡眠可另外再加一個 <code className="font-mono bg-[#ECEBE4] px-1">09:30</code>）。
+                        </li>
+                        <li>
+                          <span className="font-semibold text-[#171717]">重複：</span>揀{' '}
+                          <span className="font-semibold text-[#171717]">
+                            {shortcutLocale === 'en' ? 'Daily' : '「每天 (Daily)」'}
+                          </span>
+                          。
+                        </li>
+                        <li>
+                          <span className="font-semibold text-[#171717]">最底執行方式（最關鍵！）：</span>改揀{' '}
+                          <span className="font-semibold text-[#171717]">
+                            {shortcutLocale === 'en'
+                              ? 'Run Immediately（立即執行）'
+                              : '「立即執行」(Run Immediately)'}
+                          </span>
+                          ，千祈唔好留喺「確認後執行」。
+                        </li>
+                      </ul>
+                    </li>
+                    <li>
+                      去到最後一頁揀動作 ——{' '}
+                      <span className="font-semibold text-[#9F2F2D]">
+                        唔好撳「新增空白自動化操作 (New Blank Automation)」！
+                      </span>{' '}
+                      直接向下望喺{' '}
+                      <span className="font-semibold text-[#171717]">
+                        {shortcutLocale === 'en' ? 'My Shortcuts' : '「我的捷徑 (My Shortcuts)」'}
+                      </span>{' '}
+                      清單點一下 <code className="font-mono bg-[#ECEBE4] px-1">{shortcutMeta.shortLabel}</code>{' '}
+                      即自動儲存完成（唔使再額外加任何時間動作）。
+                    </li>
+                  </ol>
+                </div>
+
+                {/* Part C: Troubleshooting */}
+                <div className="pt-2 border-t border-[#DCDAD2] space-y-1 text-[11px] text-[#57534E]">
+                  <p className="font-bold text-[#171717]">常見卡關 10 秒排錯：</p>
+                  <p>
+                    • <span className="font-semibold text-[#171717]">捷徑入面「尋找健康樣本」空白？</span>{' '}
+                    代表揀錯語言版本，喺上方切換返你部 iPhone 對應語言重新下載匯入即可。
+                  </p>
+                  <p>
+                    • <span className="font-semibold text-[#171717]">唔小心跳過咗貼 Token？</span>{' '}
+                    喺「捷徑」點 <code className="font-mono bg-[#ECEBE4] px-1">{shortcutMeta.shortLabel}</code> 右上角{' '}
+                    <code className="font-mono bg-[#ECEBE4] px-1">⋯</code>，喺最頂第 2 格「文字」貼返你條 GitHub Token 就得。
+                  </p>
+                </div>
               </div>
             )}
           </section>

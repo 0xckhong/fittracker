@@ -156,7 +156,7 @@ async function verifyPrivateRepo(repo: string, token: string): Promise<void> {
 }
 
 async function listRootShas(repo: string, token: string): Promise<Record<string, { sha: string; size: number }>> {
-  const res = await fetch(`https://api.github.com/repos/${repo}/contents`, {
+  const res = await fetch(`https://api.github.com/repos/${repo}/contents?t=${Date.now()}`, {
     method: 'GET',
     headers: githubHeaders(token),
     cache: 'no-store',
@@ -216,7 +216,7 @@ export async function fetchCloudMeta(config?: Partial<CloudConfig>): Promise<Clo
   if (!cfg.token.trim()) return null;
   const repo = normalizeRepo(cfg.repo);
 
-  const res = await fetch(`https://api.github.com/repos/${repo}/contents/meta.json`, {
+  const res = await fetch(`https://api.github.com/repos/${repo}/contents/meta.json?t=${Date.now()}`, {
     method: 'GET',
     headers: githubHeaders(cfg.token),
     cache: 'no-store',
@@ -355,7 +355,7 @@ export async function fetchCloudAppleHealth(
   }
   const repo = normalizeRepo(cfg.repo);
   const res = await fetch(
-    `https://api.github.com/repos/${repo}/contents/${APPLE_HEALTH_INBOX_FILE}`,
+    `https://api.github.com/repos/${repo}/contents/${APPLE_HEALTH_INBOX_FILE}?t=${Date.now()}`,
     {
       method: 'GET',
       headers: githubHeaders(cfg.token),

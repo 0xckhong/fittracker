@@ -103,9 +103,23 @@ export interface AppleHealthNormalizedBundle {
   };
 }
 
+function decodeBase64Utf8(b64: string): string {
+  const cleaned = (b64 || '').replace(/\s+/g, '');
+  if (!cleaned) return '';
+  if (typeof atob === 'function') {
+    const binary = atob(cleaned);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new TextDecoder().decode(bytes);
+  }
+  return Buffer.from(cleaned, 'base64').toString('utf8');
+}
+
 /**
- * Normalize an `apple-health.json` payload pushed from iOS Shortcuts (single day, multi-day `days`,
- * or Health Auto Export `data.metrics` JSON).
+ * Normalize an `apple-health.json` payload pushed from iOS Shortcuts (v2 multi-day `recordsB64`,
+ * v1 single day, multi-day `days`, or Health Auto Export `data.metrics` JSON).
  */
 export function normalizeAppleHealthInbox(payload: any): AppleHealthNormalizedBundle {
   const updatedAt = String(
@@ -247,7 +261,65 @@ export function normalizeAppleHealthInbox(payload: any): AppleHealthNormalizedBu
   };
 
   if (payload && typeof payload === 'object') {
-    // 1. Direct flat record from FitTracker iOS Shortcut
+    // 0. v2 multi-day Base64 line bundle (`recordsB64`) from localized FitTracker iOS Shortcuts
+    if (typeof payload.recordsB64 === 'string' && payload.recordsB64.trim()) {
+      try {
+        const decoded = decodeBase64Utf8(payload.recordsB64);
+        const sleepMinsByDay = new Map<string, number>();
+        const latestWeightTs = new Map<string, number>();
+        const latestFatTs = new Map<string, number>();
+        const lines = decoded.split(/\r?\n/);
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line || !line.includes('|')) continue;
+          const parts = line.split('|').map((s) => s.trim());
+          const kind = parts[0];
+          if (kind === 'weight' && parts.length >= 3) {
+            const dk = toLocalDateKey(parts[1]);
+            const ts = Date.parse(parts[1]);
+            const prevTs = dk ? latestWeightTs.get(dk) ?? -Infinity : -Infinity;
+            if (dk && (!isFinite(ts) || ts >= prevTs)) {
+              if (isFinite(ts)) latestWeightTs.set(dk, ts);
+              upsertWeight(dk, parts[2], parts[3] || 'kg');
+            }
+          } else if (kind === 'bodyFat' && parts.length >= 3) {
+            const dk = toLocalDateKey(parts[1]);
+            const ts = Date.parse(parts[1]);
+            const prevTs = dk ? latestFatTs.get(dk) ?? -Infinity : -Infinity;
+            if (dk && (!isFinite(ts) || ts >= prevTs)) {
+              if (isFinite(ts)) latestFatTs.set(dk, ts);
+              upsertBodyFat(dk, parts[2]);
+            }
+          } else if (kind === 'steps' && parts.length >= 3) {
+            const v = parseFlexibleNumber(parts[2]);
+            if (v != null && v > 0) upsertActivity(toLocalDateKey(parts[1]), { steps: v });
+          } else if (kind === 'kcal' && parts.length >= 3) {
+            const v = parseFlexibleNumber(parts[2]);
+            if (v != null && v > 0) upsertActivity(toLocalDateKey(parts[1]), { activeCalories: v });
+          } else if (kind === 'exercise' && parts.length >= 3) {
+            const v = parseFlexibleNumber(parts[2]);
+            if (v != null && v > 0) upsertActivity(toLocalDateKey(parts[1]), { exerciseMinutes: v });
+          } else if (kind === 'sleep' && parts.length >= 3) {
+            const startTs = Date.parse(parts[1]);
+            const endTs = Date.parse(parts[2]);
+            if (isFinite(startTs) && isFinite(endTs) && endTs > startTs) {
+              const mins = (endTs - startTs) / 60000;
+              const endDay = toLocalDateKey(endTs);
+              if (endDay && mins > 0 && mins <= 960) {
+                sleepMinsByDay.set(endDay, (sleepMinsByDay.get(endDay) || 0) + mins);
+              }
+            }
+          }
+        }
+        for (const [endDay, totalMins] of sleepMinsByDay.entries()) {
+          upsertSleep(endDay, totalMins, 'min');
+        }
+      } catch {
+        // Ignore malformed recordsB64 and fall through to other parsers
+      }
+    }
+
+    // 1. Direct flat record from FitTracker iOS Shortcut (v1)
     if (
       payload.date ||
       payload.weight !== undefined ||
