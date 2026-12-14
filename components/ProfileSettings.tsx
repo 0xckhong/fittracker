@@ -9,6 +9,7 @@ import {
   Cloud,
   Loader2,
   Calculator,
+  Copy,
 } from 'lucide-react';
 import {
   UserProfile,
@@ -142,6 +143,42 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   const [showCsvMenu, setShowCsvMenu] = useState(false);
   const [showHealthGuide, setShowHealthGuide] = useState(false);
   const [shortcutNotice, setShortcutNotice] = useState<string | null>(null);
+  const [copiedCloudToken, setCopiedCloudToken] = useState(false);
+
+  const handleCopyCloudToken = async () => {
+    const token = cloudConfig?.token?.trim();
+    if (!token) return;
+    let copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(token);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = token;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, token.length);
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
+      setCopiedCloudToken(true);
+      setTimeout(() => setCopiedCloudToken(false), 2500);
+    }
+  };
 
   const handleDownloadShortcutFile = async () => {
     setShowHealthGuide(true);
@@ -964,16 +1001,30 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                       className="flex-1 min-w-0 px-2.5 py-1.5 bg-[#F5F5F1] border border-[#CFCBC0] focus:border-[#171717] rounded font-mono text-xs outline-none"
                     />
                     {cloudConfig?.token && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowCloudSettings(false);
-                          onCheckCloud?.();
-                        }}
-                        className="px-3 py-1.5 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold shrink-0"
-                      >
-                        測試連線
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleCopyCloudToken}
+                          className="px-2.5 py-1.5 border border-[#CFCBC0] bg-[#ECEBE4] hover:border-[#171717] text-[#171717] rounded text-xs font-semibold shrink-0 flex items-center gap-1"
+                        >
+                          {copiedCloudToken ? (
+                            <Check className="w-3.5 h-3.5 text-[#2E5A36]" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                          <span>{copiedCloudToken ? '已複製' : '複製'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowCloudSettings(false);
+                            onCheckCloud?.();
+                          }}
+                          className="px-3 py-1.5 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold shrink-0"
+                        >
+                          測試連線
+                        </button>
+                      </>
                     )}
                   </div>
                   <p className="text-[11px] text-[#78716C] mt-1 leading-snug">
@@ -1165,6 +1216,24 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                 <span>初始化 / 拉取雲端健康數據</span>
               </button>
             </div>
+            {cloudConfig?.token && (
+              <button
+                type="button"
+                onClick={handleCopyCloudToken}
+                className="w-full py-1.5 px-3 border border-[#CFCBC0] bg-[#F5F5F1] hover:border-[#171717] text-[#171717] rounded text-xs font-medium flex items-center justify-center gap-1.5"
+              >
+                {copiedCloudToken ? (
+                  <Check className="w-3.5 h-3.5 text-[#2E5A36] shrink-0" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>
+                  {copiedCloudToken
+                    ? '已複製 GitHub Token，可以直接貼入捷徑第 2 格'
+                    : '複製已儲存 GitHub Token（供貼入捷徑第 2 格）'}
+                </span>
+              </button>
+            )}
             <p className="text-[11px] text-[#78716C]">
               iOS 限制咗網頁唔可以直接用 <code className="font-mono">shortcuts://</code> 網址匯入非 iCloud 連結；下載後喺 iPhone{' '}
               <span className="font-semibold text-[#171717]">Files → Downloads</span> 點一下檔案即可直接匯入（亦可於 Safari 開{' '}
