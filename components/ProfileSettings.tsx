@@ -22,9 +22,15 @@ import {
   DailyGoal,
   AppSettings,
   CustomExercise,
+  DailyHealthActivity,
   withoutClientApiKey,
 } from '../types';
-import { parseAppleHealthWeightFile, mergeWeightEntries } from '../services/appleHealth';
+import {
+  parseAppleHealthAnyFile,
+  mergeWeightEntries,
+  mergeSleepEntries,
+  mergeHealthActivity,
+} from '../services/appleHealth';
 import { CloudConfig, CloudMeta, DEFAULT_CLOUD_REPO } from '../services/cloudBackup';
 import {
   AiModelTier,
@@ -69,6 +75,11 @@ interface ProfileSettingsProps {
   onCloudPush?: () => void;
   onCloudPull?: (mode: 'replace' | 'merge') => void;
   onCheckCloud?: () => void;
+  healthActivity?: Record<string, DailyHealthActivity>;
+  setHealthActivity?: React.Dispatch<React.SetStateAction<Record<string, DailyHealthActivity>>>;
+  appleHealthSyncState?: 'idle' | 'syncing' | 'synced' | 'error';
+  appleHealthMessage?: string | null;
+  onSyncAppleHealth?: () => void;
 }
 
 export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
@@ -105,6 +116,11 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   onCloudPush,
   onCloudPull,
   onCheckCloud,
+  healthActivity = {},
+  setHealthActivity,
+  appleHealthSyncState = 'idle',
+  appleHealthMessage,
+  onSyncAppleHealth,
 }) => {
   const [localProfile, setLocalProfile] = useState<UserProfile>(profile);
   useEffect(() => {
@@ -124,6 +140,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   const [aiGoalFeedback, setAiGoalFeedback] = useState<string | null>(null);
   const [confirmTemplateId, setConfirmTemplateId] = useState<string | null>(null);
   const [showCsvMenu, setShowCsvMenu] = useState(false);
+  const [showHealthGuide, setShowHealthGuide] = useState(false);
 
   const [goalStrategy, setGoalStrategy] = useState<'cut' | 'maintain' | 'bulk'>('maintain');
   const [macroStrategy, setMacroStrategy] = useState<'balanced' | 'low-carb' | 'high-protein'>(
@@ -266,29 +283,46 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
 
   const handleAppleHealthFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !setWeightEntries) return;
+    if (!file) return;
     setAppleImportMsg(null);
     try {
       const text = await file.text();
-      const parsed = parseAppleHealthWeightFile(text, file.name);
-      if (parsed.length === 0) {
-        setAppleImportMsg('搵唔到體重資料，請選取 Apple Health export.xml 或體重 CSV。');
+      const bundle = parseAppleHealthAnyFile(text, file.name);
+      const total =
+        bundle.summaryCount.weights +
+        bundle.summaryCount.bodyFats +
+        bundle.summaryCount.sleeps +
+        bundle.summaryCount.activityDays;
+      if (total === 0) {
+        setAppleImportMsg('搵唔到健康資料，請選取 Apple Health export.xml、JSON 或 CSV。');
         return;
       }
-      const merged = mergeWeightEntries(weightEntries, parsed);
-      setWeightEntries(merged);
-      const latest = [...merged].sort((a, b) => b.timestamp - a.timestamp)[0];
-      if (latest) {
-        const updated = { ...localProfile, weight: latest.weight };
-        setLocalProfile(updated);
-        setProfile(updated);
+      if (setWeightEntries && bundle.weightEntries.length > 0) {
+        const merged = mergeWeightEntries(weightEntries, bundle.weightEntries);
+        setWeightEntries(merged);
+        const latest = [...merged].sort((a, b) => b.timestamp - a.timestamp)[0];
+        if (latest) {
+          const updated = {
+            ...localProfile,
+            weight: latest.weight,
+            ...(latest.bodyFat != null ? { currentBodyFat: latest.bodyFat } : {}),
+          };
+          setLocalProfile(updated);
+          setProfile(updated);
+        }
+      }
+      if (setSleepEntries && bundle.sleepEntries.length > 0) {
+        setSleepEntries((prev) => mergeSleepEntries(prev, bundle.sleepEntries));
+      }
+      if (setHealthActivity && Object.keys(bundle.healthActivity).length > 0) {
+        setHealthActivity((prev) => mergeHealthActivity(prev, bundle.healthActivity));
       }
       setAppleImportMsg(
-        `已匯入 ${parsed.length} 筆體重紀錄，最新體重 ${latest?.weight} kg 已更新至個人檔案。`
+        `已匯入 Apple Health：體重 ${bundle.summaryCount.weights} 日 · 體脂 ${bundle.summaryCount.bodyFats} 日 · 睡眠 ${bundle.summaryCount.sleeps} 日 · 步數/消耗 ${bundle.summaryCount.activityDays} 日。`
       );
     } catch (err) {
       console.error(err);
-      setAppleImportMsg('匯入失敗，請確認檔案為 export.xml 或含 Date,Weight 欄位的 CSV。');
+      setAppleImportMsg('匯入失敗，請確認檔案為 export.xml、JSON 或含 Date,Weight 欄位的 CSV。');
     } finally {
       e.target.value = '';
     }
@@ -429,6 +463,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
       sleepEntries,
       dailyGoals,
       customExercises,
+      healthActivity,
       appSettings: withoutClientApiKey(appSettings),
       version: '1.7.0',
       exportTimestamp: new Date().toISOString(),
@@ -497,6 +532,9 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
           if (setDailyGoals) setDailyGoals(data.dailyGoals || {});
           if (setCustomExercises && Array.isArray(data.customExercises))
             setCustomExercises(data.customExercises);
+          if (setHealthActivity && data.healthActivity && typeof data.healthActivity === 'object') {
+            setHealthActivity(data.healthActivity);
+          }
         } else {
           setPresets((prev) => mergeById(prev, incomingPresets));
           if (setFoodLogs) {
@@ -532,6 +570,9 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
             setDailyGoals((prev) => ({ ...prev, ...data.dailyGoals }));
           if (setCustomExercises && Array.isArray(data.customExercises))
             setCustomExercises((prev) => mergeById(prev, data.customExercises));
+          if (setHealthActivity && data.healthActivity && typeof data.healthActivity === 'object') {
+            setHealthActivity((prev) => mergeHealthActivity(prev, data.healthActivity));
+          }
         }
         if (setAppSettings && data.appSettings)
           setAppSettings((prev) => withoutClientApiKey({ ...prev, ...data.appSettings }));
@@ -612,7 +653,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
       <input
         ref={appleHealthInputRef}
         type="file"
-        accept=".xml,.csv,text/xml,text/csv"
+        accept=".xml,.csv,.json,text/xml,text/csv,application/json"
         className="hidden"
         onChange={handleAppleHealthFile}
       />
@@ -1038,11 +1079,164 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
             )}
           </section>
 
-          {/* 03 · Local JSON Backup, Apple Health & CSV */}
+          {/* 03 · Apple Health Full Background Sync (Scheme B) */}
           <section className="border border-[#CFCBC0] bg-[#FAF9F6] rounded p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#DCDAD2]">
               <div className="flex items-baseline gap-2">
                 <span className="font-mono text-xs text-[#78716C]">03</span>
+                <h2 className="text-xs font-bold text-[#171717]">
+                  Apple Health 全自動背景同步（方案 B）
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowHealthGuide((v) => !v)}
+                className="font-mono text-xs text-[#171717] underline shrink-0"
+              >
+                {showHealthGuide ? '收起步驟' : '設定教學'}
+              </button>
+            </div>
+
+            <p className="text-xs text-[#57534E] leading-relaxed">
+              透過 iPhone 內置「捷徑」每日定時喺背景讀取 <span className="font-semibold text-[#171717]">體重、體脂、睡眠、步數、活動能量及運動時間</span>，靜默寫入私人 GitHub 倉庫 <code className="font-mono bg-[#ECEBE4] px-1 rounded-sm">apple-health.json</code>；喺 iPhone 或 Mac mini 一開 App 即自動合併。
+            </p>
+
+            {Object.keys(healthActivity).length > 0 && (() => {
+              const latestKey = Object.keys(healthActivity).sort().slice(-1)[0];
+              const latestAct = healthActivity[latestKey];
+              return (
+                <p className="font-mono text-[11px] text-[#171717] bg-[#ECEBE4] px-2.5 py-1.5 rounded-sm">
+                  已同步 {Object.keys(healthActivity).length} 日活動紀錄 · 最新（{latestKey}）：
+                  {latestAct?.steps != null ? ` ${latestAct.steps.toLocaleString()} 步` : ''}
+                  {latestAct?.activeCalories != null ? ` · ${latestAct.activeCalories} kcal` : ''}
+                  {latestAct?.exerciseMinutes != null ? ` · 運動 ${latestAct.exerciseMinutes}m` : ''}
+                </p>
+              );
+            })()}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <a
+                href={
+                  typeof window !== 'undefined'
+                    ? `shortcuts://import-shortcut/?name=${encodeURIComponent(
+                        'FitTracker Apple Health'
+                      )}&url=${encodeURIComponent(
+                        new URL('./fittracker-apple-health.shortcut', window.location.href).href
+                      )}`
+                    : './fittracker-apple-health.shortcut'
+                }
+                className="py-2 px-3 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold flex items-center justify-center gap-1.5 text-center"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>一鍵安裝 iPhone 自動同步捷徑</span>
+              </a>
+              <button
+                type="button"
+                disabled={!cloudConfig?.token || appleHealthSyncState === 'syncing'}
+                onClick={() => onSyncAppleHealth?.()}
+                className="py-2 px-3 border border-[#CFCBC0] bg-[#ECEBE4] hover:border-[#171717] text-[#171717] rounded text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40"
+              >
+                {appleHealthSyncState === 'syncing' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>初始化 / 拉取雲端健康數據</span>
+              </button>
+            </div>
+            <p className="text-[11px] text-[#78716C]">
+              如於 Mac 下載或主畫面未能直接跳轉，可點{' '}
+              <a
+                href="./fittracker-apple-health.shortcut"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#171717] underline font-medium"
+              >
+                直接下載 .shortcut 檔案
+              </a>
+              （雙擊即可加入 Mac / iCloud 捷徑同步至 iPhone）。
+            </p>
+
+            <div className="flex items-center justify-between py-1.5 border-t border-[#DCDAD2]">
+              <div>
+                <p className="text-xs font-semibold text-[#171717]">
+                  將 Apple Health 活動消耗計入每日淨熱量
+                </p>
+                <p className="text-[11px] text-[#78716C]">
+                  如 TDEE 已包含運動倍數建議關閉，避免重覆增加卡路里配額
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setAppSettings?.((prev) => ({
+                    ...prev,
+                    includeAppleHealthBurnInNet: !prev?.includeAppleHealthBurnInNet,
+                  }))
+                }
+                className={`w-10 h-5 rounded-sm border transition-colors relative shrink-0 ${
+                  appSettings?.includeAppleHealthBurnInNet
+                    ? 'bg-[#171717] border-[#171717]'
+                    : 'bg-[#ECEBE4] border-[#CFCBC0]'
+                }`}
+                aria-label="Toggle Apple Health active burn in net calories"
+              >
+                <span
+                  className={`block w-3.5 h-3.5 rounded-sm transition-transform ${
+                    appSettings?.includeAppleHealthBurnInNet
+                      ? 'bg-[#F5F5F1] translate-x-5'
+                      : 'bg-[#57534E] translate-x-0.5'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {showHealthGuide && (
+              <div className="p-2.5 border border-[#CFCBC0] bg-[#F5F5F1] rounded space-y-1.5 text-xs text-[#171717] leading-relaxed">
+                <p className="font-bold">首次設定（只需做 1 次，約 1 分鐘）：</p>
+                <ol className="list-decimal ml-4 space-y-1 text-[11px] text-[#57534E]">
+                  <li>
+                    先確保上方「02 GitHub 私人雲端同步」已填好 Token，再撳一次右邊{' '}
+                    <span className="font-semibold text-[#171717]">「初始化 / 拉取雲端健康數據」</span>。
+                  </li>
+                  <li>
+                    用 iPhone Safari 開呢頁，點{' '}
+                    <span className="font-semibold text-[#171717]">「下載 iPhone 自動同步捷徑」</span>
+                    ，加入捷徑時貼入同一條 GitHub Token。
+                  </li>
+                  <li>
+                    喺 iPhone「捷徑」App 入面點一下執行，彈出「健康」權限時揀{' '}
+                    <span className="font-semibold text-[#171717]">「全部開啟 → 允許」</span>
+                    。（如中文 iOS 首次打開見健康類型空白，入編輯點一下揀返體重／體脂率／睡眠／活動能量／步數／運動時間即可。）
+                  </li>
+                  <li>
+                    打開「捷徑」底部 <span className="font-semibold text-[#171717]">「自動化」</span> →{' '}
+                    <code className="font-mono bg-[#ECEBE4] px-1">+</code> →{' '}
+                    <span className="font-semibold text-[#171717]">「特定時間」</span>（建議每日 09:00 及 23:30）→ 揀{' '}
+                    <span className="font-semibold text-[#171717]">「立即執行」</span> → 揀呢條捷徑。之後每日背景自動同步！
+                  </li>
+                </ol>
+              </div>
+            )}
+
+            {appleHealthMessage && (
+              <div
+                className={`px-2.5 py-2 rounded text-xs font-medium border ${
+                  appleHealthSyncState === 'error'
+                    ? 'bg-[#FDEBEC] text-[#9F2F2D] border-[#E6B8B7]'
+                    : 'bg-[#EDF3EC] text-[#2E5A36] border-[#B8D4BC]'
+                }`}
+              >
+                {appleHealthMessage}
+              </div>
+            )}
+          </section>
+
+          {/* 04 · Local JSON Backup, Apple Health & CSV */}
+          <section className="border border-[#CFCBC0] bg-[#FAF9F6] rounded p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#DCDAD2]">
+              <div className="flex items-baseline gap-2">
+                <span className="font-mono text-xs text-[#78716C]">04</span>
                 <h2 className="text-xs font-bold text-[#171717]">本機檔案備份與匯入</h2>
               </div>
               <span className="font-mono text-[11px] text-[#78716C]">自動剔除相片縮圖 (&lt;1MB)</span>
@@ -1051,7 +1245,8 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
             <p className="font-mono text-[11px] text-[#57534E] leading-relaxed">
               本機紀錄：{foodLogs.length} 餐飲 · {workouts.length} 訓練 · {workoutTemplates.length}{' '}
               訓練範本 · {presets.length} 營養範本 · {weightEntries.length} 體重 ·{' '}
-              {sleepEntries.length} 睡眠 · {customExercises.length} 自訂動作
+              {sleepEntries.length} 睡眠 · {Object.keys(healthActivity).length} 活動日 ·{' '}
+              {customExercises.length} 自訂動作
             </p>
 
             <div className="grid grid-cols-2 gap-2">
@@ -1079,7 +1274,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                 onClick={() => appleHealthInputRef.current?.click()}
                 className="px-2.5 py-1 border border-[#CFCBC0] bg-[#F5F5F1] hover:border-[#171717] rounded text-[11px] font-medium text-[#171717]"
               >
-                匯入 Apple Health 體重 (XML/CSV)
+                手動匯入 Apple Health 檔案 (XML/JSON/CSV)
               </button>
               {onLinkFile && (
                 <button

@@ -27,7 +27,7 @@ import { Dashboard } from './components/Dashboard';
 import { NutritionTracker } from './components/NutritionTracker';
 import { WorkoutTracker } from './components/WorkoutTracker';
 import { ProfileSettings } from './components/ProfileSettings';
-import { UserProfile, FoodLogEntry, WorkoutSession, MacroPreset, FoodItem, WorkoutTemplate, WeightEntry, DailyGoal, SleepEntry, CustomExercise, AppSettings, withoutClientApiKey } from './types';
+import { UserProfile, FoodLogEntry, WorkoutSession, MacroPreset, FoodItem, WorkoutTemplate, WeightEntry, DailyGoal, SleepEntry, CustomExercise, AppSettings, DailyHealthActivity, withoutClientApiKey } from './types';
 
 import { storage } from './services/storage';
 import {
@@ -38,7 +38,16 @@ import {
   fetchCloudMeta,
   pushCloudBackup,
   pullCloudBackup,
+  fetchCloudAppleHealth,
+  initCloudAppleHealthInbox,
+  saveLastHealthSha,
 } from './services/cloudBackup';
+import {
+  normalizeAppleHealthInbox,
+  mergeWeightEntries,
+  mergeSleepEntries,
+  mergeHealthActivity,
+} from './services/appleHealth';
 
 const APP_VERSION = '1.7.0';
 
@@ -53,7 +62,8 @@ const STORAGE_KEYS = {
   SLEEP_ENTRIES: 'fitness_sleep_entries',
   DAILY_GOALS: 'fitness_daily_goals',
   CUSTOM_EXERCISES: 'fitness_custom_exercises',
-  APP_SETTINGS: 'fitness_app_settings'
+  APP_SETTINGS: 'fitness_app_settings',
+  HEALTH_ACTIVITY: 'fitness_health_activity'
 };
 
 const getDB = async (): Promise<IDBDatabase | null> => {
@@ -159,6 +169,7 @@ const App: React.FC = () => {
   const [sleepEntries, setSleepEntries] = useState<SleepEntry[]>([]);
   const [dailyGoals, setDailyGoals] = useState<Record<string, DailyGoal>>({});
   const [customExercises, setCustomExercises] = useState<CustomExercise[]>([]);
+  const [healthActivity, setHealthActivity] = useState<Record<string, DailyHealthActivity>>({});
   const [appSettings, setAppSettings] = useState<AppSettings>({ preferredAiProvider: 'gemini' });
 
   const [isAutoSaving, setIsAutoSaving] = useState(false);
@@ -169,6 +180,8 @@ const App: React.FC = () => {
   const [cloudSyncState, setCloudSyncState] = useState<'idle' | 'checking' | 'pushing' | 'pulling' | 'synced' | 'error'>('idle');
   const [cloudMessage, setCloudMessage] = useState<string | null>(null);
   const [cloudUpdateAvailable, setCloudUpdateAvailable] = useState<CloudMeta | null>(null);
+  const [appleHealthSyncState, setAppleHealthSyncState] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
+  const [appleHealthMessage, setAppleHealthMessage] = useState<string | null>(null);
 
   const cloudHydratedRef = useRef(false);
   const suppressNextCloudPushRef = useRef(false);
@@ -189,6 +202,7 @@ const App: React.FC = () => {
       const savedSleep = await storage.get(STORAGE_KEYS.SLEEP_ENTRIES, []);
       const savedGoals = await storage.get(STORAGE_KEYS.DAILY_GOALS, {});
       const savedCustomEx = await storage.get(STORAGE_KEYS.CUSTOM_EXERCISES, []);
+      const savedHealthActivity = await storage.get(STORAGE_KEYS.HEALTH_ACTIVITY, {});
       const savedSettings = await storage.get(STORAGE_KEYS.APP_SETTINGS, { preferredAiProvider: 'gemini' as const });
 
       setProfile(savedProfile);
@@ -201,6 +215,7 @@ const App: React.FC = () => {
       setSleepEntries(savedSleep);
       setDailyGoals(savedGoals);
       setCustomExercises(savedCustomEx);
+      setHealthActivity(savedHealthActivity || {});
       setAppSettings(withoutClientApiKey(savedSettings));
       
       setIsDataLoaded(true);
@@ -238,6 +253,7 @@ const App: React.FC = () => {
       await storage.set(STORAGE_KEYS.SLEEP_ENTRIES, sleepEntries);
       await storage.set(STORAGE_KEYS.DAILY_GOALS, dailyGoals);
       await storage.set(STORAGE_KEYS.CUSTOM_EXERCISES, customExercises);
+      await storage.set(STORAGE_KEYS.HEALTH_ACTIVITY, healthActivity);
       await storage.set(STORAGE_KEYS.APP_SETTINGS, withoutClientApiKey(appSettings));
       
       setLastSaved(new Date());
@@ -247,7 +263,7 @@ const App: React.FC = () => {
 
     setIsAutoSaving(true);
     return () => clearTimeout(timer);
-  }, [isDataLoaded, profile, macroPresets, foodLogs, favorites, workouts, workoutTemplates, weightEntries, sleepEntries, dailyGoals, customExercises, appSettings]);
+  }, [isDataLoaded, profile, macroPresets, foodLogs, favorites, workouts, workoutTemplates, weightEntries, sleepEntries, dailyGoals, customExercises, healthActivity, appSettings]);
 
   useEffect(() => {
     setHasUnsavedChanges(false);
@@ -297,6 +313,9 @@ const App: React.FC = () => {
     setDailyGoals(data.dailyGoals || {});
     // v1.7+ optional fields — missing on old backups is fine
     if (Array.isArray(data.customExercises)) setCustomExercises(data.customExercises);
+    if (data.healthActivity && typeof data.healthActivity === 'object') {
+      setHealthActivity(data.healthActivity);
+    }
     if (data.appSettings && typeof data.appSettings === 'object') {
       setAppSettings(prev => withoutClientApiKey({ ...prev, ...data.appSettings }));
     }
@@ -313,6 +332,7 @@ const App: React.FC = () => {
     sleepEntries,
     dailyGoals,
     customExercises,
+    healthActivity,
     appSettings: withoutClientApiKey(appSettings),
     exportTimestamp: new Date().toISOString(),
     version: APP_VERSION
@@ -362,6 +382,9 @@ const App: React.FC = () => {
         setSleepEntries(prev => mergeById<SleepEntry>(prev, data.sleepEntries || []).sort((a, b) => a.timestamp - b.timestamp));
         setDailyGoals(prev => ({ ...prev, ...(data.dailyGoals || {}) }));
         if (Array.isArray(data.customExercises)) setCustomExercises(prev => mergeById(prev, data.customExercises));
+        if (data.healthActivity && typeof data.healthActivity === 'object') {
+          setHealthActivity(prev => mergeHealthActivity(prev, data.healthActivity));
+        }
         if (data.appSettings) setAppSettings(prev => withoutClientApiKey({ ...prev, ...data.appSettings }));
       }
       dirtySinceCloudSyncRef.current = false;
@@ -422,6 +445,102 @@ const App: React.FC = () => {
     }
   };
 
+  const applyAppleHealthBundle = (payload: any, sha?: string, manual = false) => {
+    const bundle = normalizeAppleHealthInbox(payload);
+    const totalItems =
+      bundle.summaryCount.weights +
+      bundle.summaryCount.bodyFats +
+      bundle.summaryCount.sleeps +
+      bundle.summaryCount.activityDays;
+
+    if (sha) saveLastHealthSha(sha);
+
+    if (totalItems === 0) {
+      if (manual) {
+        setAppleHealthSyncState('synced');
+        setAppleHealthMessage(
+          '雲端 apple-health.json 收件匣已就緒（暫時未有新數據，請喺 iPhone 執行一次 Apple Health 捷徑）。'
+        );
+      }
+      return false;
+    }
+
+    if (bundle.weightEntries.length > 0) {
+      setWeightEntries((prev) => {
+        const merged = mergeWeightEntries(prev, bundle.weightEntries);
+        const latest = merged[merged.length - 1];
+        if (latest) {
+          setProfile((p) => ({
+            ...p,
+            weight: latest.weight,
+            ...(latest.bodyFat != null ? { currentBodyFat: latest.bodyFat } : {}),
+          }));
+        }
+        return merged;
+      });
+    }
+    if (bundle.sleepEntries.length > 0) {
+      setSleepEntries((prev) => mergeSleepEntries(prev, bundle.sleepEntries));
+    }
+    if (Object.keys(bundle.healthActivity).length > 0) {
+      setHealthActivity((prev) => mergeHealthActivity(prev, bundle.healthActivity));
+    }
+
+    const parts: string[] = [];
+    if (bundle.summaryCount.weights > 0) parts.push(`體重 ${bundle.summaryCount.weights} 日`);
+    if (bundle.summaryCount.bodyFats > 0) parts.push(`體脂 ${bundle.summaryCount.bodyFats} 日`);
+    if (bundle.summaryCount.sleeps > 0) parts.push(`睡眠 ${bundle.summaryCount.sleeps} 日`);
+    if (bundle.summaryCount.activityDays > 0)
+      parts.push(`步數/消耗 ${bundle.summaryCount.activityDays} 日`);
+
+    const timeStr = new Date().toLocaleTimeString('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    setAppleHealthSyncState('synced');
+    setAppleHealthMessage(`已同步 Apple Health（${parts.join(' · ')} · ${timeStr}）`);
+    return true;
+  };
+
+  const handleSyncAppleHealth = async (manual = false) => {
+    const cfg = readCloudConfig();
+    if (!cfg.token.trim()) {
+      if (manual) {
+        setAppleHealthSyncState('error');
+        setAppleHealthMessage('請先喺上方「02 GitHub 私人雲端同步」貼入 GitHub Token。');
+      }
+      return;
+    }
+    if (manual) {
+      setAppleHealthSyncState('syncing');
+      setAppleHealthMessage('正檢查雲端 Apple Health 收件匣…');
+    }
+    try {
+      if (manual) {
+        await initCloudAppleHealthInbox(cfg);
+      }
+      const res = await fetchCloudAppleHealth(cfg, manual);
+      if (!res.exists) {
+        if (manual) {
+          await initCloudAppleHealthInbox(cfg);
+          setAppleHealthSyncState('synced');
+          setAppleHealthMessage('已喺雲端建立 apple-health.json 收件匣，可開始用 iPhone 捷徑背景同步。');
+        }
+        return;
+      }
+      if (!res.unchanged && res.payload) {
+        applyAppleHealthBundle(res.payload, res.sha, manual);
+      } else if (manual && res.payload) {
+        applyAppleHealthBundle(res.payload, res.sha, true);
+      }
+    } catch (err: any) {
+      if (manual) {
+        setAppleHealthSyncState('error');
+        setAppleHealthMessage(String(err?.message || '同步 Apple Health 失敗'));
+      }
+    }
+  };
+
   const checkCloudStatus = async (allowAutoPull = false) => {
     const cfg = readCloudConfig();
     if (!cfg.token.trim() || cloudBusyRef.current) return;
@@ -429,17 +548,20 @@ const App: React.FC = () => {
     try {
       const meta = await fetchCloudMeta(cfg);
       setCloudMeta(meta);
-      if (!meta) return;
-      const isNewerOnCloud = !cfg.lastSyncedTimestamp || meta.exportTimestamp > cfg.lastSyncedTimestamp;
-      if (isNewerOnCloud) {
-        if (allowAutoPull && cfg.autoSync && !dirtySinceCloudSyncRef.current) {
-          await handleCloudPull('replace', true);
+      if (meta) {
+        const isNewerOnCloud = !cfg.lastSyncedTimestamp || meta.exportTimestamp > cfg.lastSyncedTimestamp;
+        if (isNewerOnCloud) {
+          if (allowAutoPull && cfg.autoSync && !dirtySinceCloudSyncRef.current) {
+            await handleCloudPull('replace', true);
+          } else {
+            setCloudUpdateAvailable(meta);
+          }
         } else {
-          setCloudUpdateAvailable(meta);
+          setCloudUpdateAvailable(null);
         }
-      } else {
-        setCloudUpdateAvailable(null);
       }
+      // Also silently check if iPhone Shortcuts pushed fresh Apple Health metrics to apple-health.json
+      await handleSyncAppleHealth(false);
     } catch (err: any) {
       setCloudSyncState('error');
       setCloudMessage(String(err?.message || '檢查雲端狀態失敗'));
@@ -479,7 +601,7 @@ const App: React.FC = () => {
       handleCloudPush(true);
     }, 3500);
     return () => clearTimeout(timer);
-  }, [isDataLoaded, profile, macroPresets, foodLogs, favorites, workouts, workoutTemplates, weightEntries, sleepEntries, dailyGoals, customExercises]);
+  }, [isDataLoaded, profile, macroPresets, foodLogs, favorites, workouts, workoutTemplates, weightEntries, sleepEntries, dailyGoals, customExercises, healthActivity, appSettings]);
 
   const saveToBrowser = async () => {
     const data = buildExportPayload();
@@ -494,6 +616,7 @@ const App: React.FC = () => {
     await storage.set(STORAGE_KEYS.SLEEP_ENTRIES, sleepEntries);
     await storage.set(STORAGE_KEYS.DAILY_GOALS, dailyGoals);
     await storage.set(STORAGE_KEYS.CUSTOM_EXERCISES, customExercises);
+    await storage.set(STORAGE_KEYS.HEALTH_ACTIVITY, healthActivity);
     await storage.set(STORAGE_KEYS.APP_SETTINGS, withoutClientApiKey(appSettings));
     
     if (syncFileHandleRef.current && !needsPermission) {
@@ -596,6 +719,9 @@ const App: React.FC = () => {
       setSleepEntries(prev => mergeArrays<SleepEntry>(prev, data.sleepEntries || []).sort((a, b) => a.timestamp - b.timestamp));
       setDailyGoals(prev => ({ ...prev, ...(data.dailyGoals || {}) }));
       setCustomExercises(prev => mergeArrays(prev, data.customExercises || []));
+      if (data.healthActivity && typeof data.healthActivity === 'object') {
+        setHealthActivity(prev => mergeHealthActivity(prev, data.healthActivity));
+      }
       if (data.appSettings) setAppSettings(prev => withoutClientApiKey({ ...prev, ...data.appSettings }));
     }
     setHasUnsavedChanges(true);
@@ -605,16 +731,16 @@ const App: React.FC = () => {
   const commonProps = {
     profile, foodLogs, workouts, weightEntries, setWeightEntries, sleepEntries, setSleepEntries,
     presets: macroPresets, setProfile, dailyGoals, setDailyGoals,
-    selectedDate, setSelectedDate
+    selectedDate, setSelectedDate, healthActivity, setHealthActivity
   };
 
   const renderContent = () => {
     switch (activeTab) {
-      case 'dashboard': return <Dashboard {...commonProps} />;
+      case 'dashboard': return <Dashboard {...commonProps} includeAppleHealthBurnInNet={Boolean(appSettings?.includeAppleHealthBurnInNet)} />;
       case 'nutrition': return <NutritionTracker foodLogs={foodLogs} setFoodLogs={setFoodLogs} profile={profile} dailyGoals={dailyGoals} favorites={favorites} setFavorites={setFavorites} selectedDate={selectedDate} setSelectedDate={setSelectedDate} />;
       case 'workouts': return <WorkoutTracker workouts={workouts} setWorkouts={setWorkouts} templates={workoutTemplates} setTemplates={setWorkoutTemplates} profile={profile} selectedDate={selectedDate} setSelectedDate={setSelectedDate} customExercises={customExercises} setCustomExercises={setCustomExercises} pendingTemplateEdit={pendingTemplateEdit} onPendingTemplateHandled={() => setPendingTemplateEdit(null)} onTemplateEditorClosed={() => setActiveTab('profile')} />;
-      case 'profile': return <ProfileSettings {...commonProps} workoutTemplates={workoutTemplates} setPresets={setMacroPresets} setFoodLogs={setFoodLogs} setFavorites={setFavorites} setWorkouts={setWorkouts} setWorkoutTemplates={setWorkoutTemplates} onLinkFile={linkLocalFile} isLinked={isLinked} appSettings={appSettings} setAppSettings={setAppSettings} customExercises={customExercises} setCustomExercises={setCustomExercises} onEditTemplate={(id) => { setPendingTemplateEdit(id); setActiveTab('workouts'); }} cloudConfig={cloudConfig} onUpdateCloudConfig={updateCloudConfig} cloudMeta={cloudMeta} cloudSyncState={cloudSyncState} cloudMessage={cloudMessage} onCloudPush={() => handleCloudPush(false)} onCloudPull={(mode) => handleCloudPull(mode, false)} onCheckCloud={() => checkCloudStatus(false)} />;
-      default: return <Dashboard {...commonProps} />;
+      case 'profile': return <ProfileSettings {...commonProps} workoutTemplates={workoutTemplates} setPresets={setMacroPresets} setFoodLogs={setFoodLogs} setFavorites={setFavorites} setWorkouts={setWorkouts} setWorkoutTemplates={setWorkoutTemplates} onLinkFile={linkLocalFile} isLinked={isLinked} appSettings={appSettings} setAppSettings={setAppSettings} customExercises={customExercises} setCustomExercises={setCustomExercises} onEditTemplate={(id) => { setPendingTemplateEdit(id); setActiveTab('workouts'); }} cloudConfig={cloudConfig} onUpdateCloudConfig={updateCloudConfig} cloudMeta={cloudMeta} cloudSyncState={cloudSyncState} cloudMessage={cloudMessage} onCloudPush={() => handleCloudPush(false)} onCloudPull={(mode) => handleCloudPull(mode, false)} onCheckCloud={() => checkCloudStatus(false)} appleHealthSyncState={appleHealthSyncState} appleHealthMessage={appleHealthMessage} onSyncAppleHealth={() => handleSyncAppleHealth(true)} />;
+      default: return <Dashboard {...commonProps} includeAppleHealthBurnInNet={Boolean(appSettings?.includeAppleHealthBurnInNet)} />;
     }
   };
 

@@ -26,8 +26,26 @@ const TOKEN_KEY = 'fittracker_cloud_token';
 const REPO_KEY = 'fittracker_cloud_repo';
 const AUTO_KEY = 'fittracker_cloud_auto';
 const LAST_TS_KEY = 'fittracker_cloud_last_ts';
+const LAST_HEALTH_SHA_KEY = 'fittracker_cloud_health_sha';
 
 export const DEFAULT_CLOUD_REPO = '0xckhong/fittracker-backup';
+export const APPLE_HEALTH_INBOX_FILE = 'apple-health.json';
+
+export function readLastHealthSha(): string {
+  try {
+    return localStorage.getItem(LAST_HEALTH_SHA_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveLastHealthSha(sha: string): void {
+  try {
+    localStorage.setItem(LAST_HEALTH_SHA_KEY, sha);
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export function readCloudConfig(): CloudConfig {
   try {
@@ -258,6 +276,27 @@ export async function pushCloudBackup(payload: any, config?: Partial<CloudConfig
     }
   }
 
+  // Ensure apple-health.json exists in the private repo so iPhone Shortcuts background PUT always has a target file
+  if (!shas[APPLE_HEALTH_INBOX_FILE]?.sha) {
+    const seedHealth = JSON.stringify(
+      {
+        schema: 'fittracker-apple-health-v1',
+        updatedAt: '',
+        note: 'Managed by iPhone Shortcuts -> FitTracker background sync',
+      },
+      null,
+      2
+    );
+    await putRepoFile(
+      repo,
+      APPLE_HEALTH_INBOX_FILE,
+      seedHealth,
+      'Initialize Apple Health cloud inbox',
+      cfg.token
+    ).catch(() => {});
+    shas = await listRootShas(repo, cfg.token);
+  }
+
   // Refresh root SHAs so meta.json has the latest tree state
   shas = await listRootShas(repo, cfg.token);
   await putRepoFile(
@@ -271,6 +310,77 @@ export async function pushCloudBackup(payload: any, config?: Partial<CloudConfig
 
   saveCloudConfig({ lastSyncedTimestamp: exportTimestamp });
   return meta;
+}
+
+export interface CloudAppleHealthResult {
+  exists: boolean;
+  unchanged: boolean;
+  sha: string;
+  payload: any | null;
+}
+
+export async function initCloudAppleHealthInbox(config?: Partial<CloudConfig>): Promise<string> {
+  const cfg = { ...readCloudConfig(), ...config };
+  const repo = normalizeRepo(cfg.repo);
+  await verifyPrivateRepo(repo, cfg.token);
+  const shas = await listRootShas(repo, cfg.token);
+  if (shas[APPLE_HEALTH_INBOX_FILE]?.sha) {
+    return shas[APPLE_HEALTH_INBOX_FILE].sha;
+  }
+  const seed = JSON.stringify(
+    {
+      schema: 'fittracker-apple-health-v1',
+      updatedAt: '',
+      note: 'Managed by iPhone Shortcuts -> FitTracker background sync',
+    },
+    null,
+    2
+  );
+  return putRepoFile(
+    repo,
+    APPLE_HEALTH_INBOX_FILE,
+    seed,
+    'Initialize Apple Health cloud inbox',
+    cfg.token
+  );
+}
+
+export async function fetchCloudAppleHealth(
+  config?: Partial<CloudConfig>,
+  forceEvenIfUnchanged = false
+): Promise<CloudAppleHealthResult> {
+  const cfg = { ...readCloudConfig(), ...config };
+  if (!cfg.token.trim()) {
+    return { exists: false, unchanged: true, sha: '', payload: null };
+  }
+  const repo = normalizeRepo(cfg.repo);
+  const res = await fetch(
+    `https://api.github.com/repos/${repo}/contents/${APPLE_HEALTH_INBOX_FILE}`,
+    {
+      method: 'GET',
+      headers: githubHeaders(cfg.token),
+      cache: 'no-store',
+    }
+  );
+  if (res.status === 404 || res.status === 409) {
+    return { exists: false, unchanged: true, sha: '', payload: null };
+  }
+  if (res.status === 401) {
+    throw new Error('GitHub Token 無效或者已經過期。');
+  }
+  if (!res.ok) {
+    throw new Error(`讀取雲端 Apple Health 數據失敗（HTTP ${res.status}）。`);
+  }
+  const body = await res.json();
+  const sha = String(body?.sha || '');
+  if (!forceEvenIfUnchanged && sha && sha === readLastHealthSha()) {
+    return { exists: true, unchanged: true, sha, payload: null };
+  }
+  if (!body?.content) {
+    return { exists: true, unchanged: true, sha, payload: null };
+  }
+  const parsed = JSON.parse(base64ToUtf8(String(body.content)));
+  return { exists: true, unchanged: false, sha, payload: parsed };
 }
 
 export async function pullCloudBackup(config?: Partial<CloudConfig>): Promise<{ data: any; meta: CloudMeta | null }> {

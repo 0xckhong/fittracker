@@ -14,7 +14,7 @@ import {
   ReferenceLine,
   Cell,
 } from 'recharts';
-import { UserProfile, FoodLogEntry, WorkoutSession, WeightEntry, MacroPreset, DailyGoal, SleepEntry } from '../types';
+import { UserProfile, FoodLogEntry, WorkoutSession, WeightEntry, MacroPreset, DailyGoal, SleepEntry, DailyHealthActivity } from '../types';
 import {
   ChevronLeft,
   ChevronRight,
@@ -38,6 +38,8 @@ interface DashboardProps {
   setDailyGoals: React.Dispatch<React.SetStateAction<Record<string, DailyGoal>>>;
   selectedDate: string;
   setSelectedDate: React.Dispatch<React.SetStateAction<string>>;
+  healthActivity?: Record<string, DailyHealthActivity>;
+  includeAppleHealthBurnInNet?: boolean;
 }
 
 const getLocalDateString = (date: Date | number) => {
@@ -64,6 +66,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   setDailyGoals,
   selectedDate,
   setSelectedDate,
+  healthActivity = {},
+  includeAppleHealthBurnInNet = false,
 }) => {
   const [showWeightInput, setShowWeightInput] = useState(false);
   const [showSleepInput, setShowSleepInput] = useState(false);
@@ -113,12 +117,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
     );
   }, [dayLogs]);
 
+  const dayHealth = healthActivity[selectedDate];
+
   const totalActiveBurn = useMemo(() => {
     const dayWorkouts = workouts.filter(
       (w) => getLocalDateString(new Date(w.date)) === selectedDate && w.includeInNetCalories !== false
     );
-    return dayWorkouts.reduce((acc, w) => acc + (w.totalCaloriesBurned || 0), 0);
-  }, [workouts, selectedDate]);
+    const workoutBurn = dayWorkouts.reduce((acc, w) => acc + (w.totalCaloriesBurned || 0), 0);
+    const ahBurn = includeAppleHealthBurnInNet ? dayHealth?.activeCalories || 0 : 0;
+    return workoutBurn + ahBurn;
+  }, [workouts, selectedDate, includeAppleHealthBurnInNet, dayHealth]);
 
   const netCalories = dailyTotals.calories - totalActiveBurn;
   const remainingCalories = Math.round(activeGoal.calories - netCalories);
@@ -136,7 +144,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
         (w) => getLocalDateString(new Date(w.date)) === dateStr && w.includeInNetCalories !== false
       );
       const intake = dayFood.reduce((sum, f) => sum + f.calories * (f.loggedAmount / (f.baseAmount || 100)), 0);
-      const burn = dayWorkouts.reduce((sum, w) => sum + (w.totalCaloriesBurned || 0), 0);
+      const ahDayBurn = includeAppleHealthBurnInNet
+        ? healthActivity[dateStr]?.activeCalories || 0
+        : 0;
+      const burn =
+        dayWorkouts.reduce((sum, w) => sum + (w.totalCaloriesBurned || 0), 0) + ahDayBurn;
       const net = intake - burn;
       const hasData = dayFood.length > 0 || dayWorkouts.length > 0;
       const balance = hasData ? Math.round(net - dayGoal.calories) : 0;
@@ -148,7 +160,25 @@ export const Dashboard: React.FC<DashboardProps> = ({
       });
     }
     return days;
-  }, [foodLogs, workouts, dailyGoals, profile]);
+  }, [foodLogs, workouts, dailyGoals, profile, healthActivity, includeAppleHealthBurnInNet]);
+
+  const activityChartData = useMemo(() => {
+    const days = [];
+    const now = new Date();
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(now);
+      d.setDate(d.getDate() - i);
+      const dateStr = getLocalDateString(d);
+      const h = healthActivity[dateStr];
+      days.push({
+        date: `${d.getMonth() + 1}/${d.getDate()}`,
+        steps: h?.steps ?? 0,
+        activeCalories: h?.activeCalories ?? 0,
+        exerciseMinutes: h?.exerciseMinutes ?? 0,
+      });
+    }
+    return days;
+  }, [healthActivity]);
 
   const chartData = useMemo(() => {
     const days = [];
@@ -534,6 +564,46 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
             <div className="py-2.5 flex items-center justify-between gap-2">
               <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <p className="text-[13px] font-semibold">Apple Health 活動</p>
+                  {includeAppleHealthBurnInNet && (dayHealth?.activeCalories || 0) > 0 && (
+                    <span className="font-mono text-[10px] px-1 py-0.5 bg-[#ECEBE4] border border-[#CFCBC0] rounded-sm text-[#57534E]">
+                      計入淨熱量
+                    </span>
+                  )}
+                </div>
+                <p className="font-mono text-xs text-[#57534E] mt-0.5 truncate">
+                  {dayHealth &&
+                  (dayHealth.steps != null ||
+                    dayHealth.activeCalories != null ||
+                    dayHealth.exerciseMinutes != null ||
+                    dayHealth.workoutsSummary)
+                    ? [
+                        dayHealth.steps != null ? `${dayHealth.steps.toLocaleString()} 步` : null,
+                        dayHealth.activeCalories != null
+                          ? `活動 ${dayHealth.activeCalories} kcal`
+                          : null,
+                        dayHealth.exerciseMinutes != null
+                          ? `運動 ${dayHealth.exerciseMinutes}m`
+                          : null,
+                        dayHealth.workoutsSummary || null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                    : '未同步當日活動（可於設定啟用捷徑背景同步）'}
+                </p>
+              </div>
+              <span className="font-mono text-xs text-[#57534E] shrink-0">
+                {dayHealth?.steps != null
+                  ? `${dayHealth.steps.toLocaleString()} 步`
+                  : dayHealth?.activeCalories != null
+                  ? `${dayHealth.activeCalories} kcal`
+                  : '—'}
+              </span>
+            </div>
+
+            <div className="py-2.5 flex items-center justify-between gap-2">
+              <div className="min-w-0">
                 <p className="text-[13px] font-semibold">今日訓練</p>
                 <p className="text-xs text-[#57534E] mt-0.5 truncate">
                   {todaySessions.length > 0
@@ -734,6 +804,39 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     dot={{ r: 3, fill: '#171717' }}
                   />
                 </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          </section>
+
+          {/* Chart 4: Apple Health Steps & Active Energy */}
+          <section className="pt-3 border-t border-[#DCDAD2] pb-2">
+            <div className="flex items-baseline justify-between mb-2">
+              <h2 className="text-[13px] font-bold">步數與活動消耗（14 日 · Apple Health）</h2>
+              <span className="font-mono text-[11px] text-[#78716C]">每日步數</span>
+            </div>
+            <div className="h-40 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={activityChartData} margin={{ top: 8, right: 6, left: 6, bottom: 4 }}>
+                  <CartesianGrid strokeDasharray="2 2" vertical={false} stroke="#E2E0D8" />
+                  <XAxis
+                    dataKey="date"
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fontSize: 10, fontFamily: 'JetBrains Mono, monospace', fill: '#78716C' }}
+                  />
+                  <YAxis hide domain={[0, 'dataMax + 1000']} />
+                  <Tooltip
+                    cursor={{ fill: 'rgba(23,23,23,0.04)' }}
+                    contentStyle={{
+                      backgroundColor: '#FAF9F6',
+                      border: '1px solid #171717',
+                      borderRadius: '4px',
+                      fontSize: '12px',
+                      fontFamily: 'JetBrains Mono, monospace',
+                    }}
+                  />
+                  <Bar dataKey="steps" name="步數" fill="#171717" radius={[2, 2, 0, 0]} />
+                </BarChart>
               </ResponsiveContainer>
             </div>
           </section>

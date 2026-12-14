@@ -127,8 +127,19 @@ export interface CustomExercise {
   createdAt?: number;
 }
 
+export interface DailyHealthActivity {
+  date: string; // YYYY-MM-DD
+  steps?: number;
+  activeCalories?: number;
+  restingCalories?: number;
+  exerciseMinutes?: number;
+  workoutsSummary?: string;
+  updatedAt?: string;
+}
+
 export interface AppSettings {
   preferredAiProvider?: 'gemini' | 'google_search';
+  includeAppleHealthBurnInNet?: boolean;
 }
 
 /** Drop any client-saved model key. The live key stays in Netlify env. */
