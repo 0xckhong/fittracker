@@ -141,6 +141,34 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   const [confirmTemplateId, setConfirmTemplateId] = useState<string | null>(null);
   const [showCsvMenu, setShowCsvMenu] = useState(false);
   const [showHealthGuide, setShowHealthGuide] = useState(false);
+  const [shortcutNotice, setShortcutNotice] = useState<string | null>(null);
+
+  const handleDownloadShortcutFile = async () => {
+    setShowHealthGuide(true);
+    try {
+      const res = await fetch('./fittracker-apple-health.shortcut', { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(
+        new Blob([blob], { type: 'application/octet-stream' })
+      );
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'FitTracker-AppleHealth.shortcut';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      setShortcutNotice(
+        '已觸發下載 FitTracker-AppleHealth.shortcut！點「Download」後，打開 iPhone「Files (檔案) → Downloads」點一下該檔案即可匯入捷徑（記得先喺 iPhone Settings → Apps → Shortcuts 開啟 Private Sharing）。'
+      );
+    } catch {
+      window.open('./fittracker-apple-health.shortcut', '_blank', 'noopener,noreferrer');
+      setShortcutNotice(
+        '已開啟下載連結：儲存至 iPhone「Files → Downloads」後點開檔案即可匯入 Shortcuts。'
+      );
+    }
+  };
 
   const [goalStrategy, setGoalStrategy] = useState<'cut' | 'maintain' | 'bulk'>('maintain');
   const [macroStrategy, setMacroStrategy] = useState<'balanced' | 'low-carb' | 'high-protein'>(
@@ -1115,21 +1143,14 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
             })()}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <a
-                href={
-                  typeof window !== 'undefined'
-                    ? `shortcuts://import-shortcut/?name=${encodeURIComponent(
-                        'FitTracker Apple Health'
-                      )}&url=${encodeURIComponent(
-                        new URL('./fittracker-apple-health.shortcut', window.location.href).href
-                      )}`
-                    : './fittracker-apple-health.shortcut'
-                }
+              <button
+                type="button"
+                onClick={handleDownloadShortcutFile}
                 className="py-2 px-3 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold flex items-center justify-center gap-1.5 text-center"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />
-                <span>一鍵安裝 iPhone 自動同步捷徑</span>
-              </a>
+                <span>下載 iPhone 捷徑檔 (.shortcut)</span>
+              </button>
               <button
                 type="button"
                 disabled={!cloudConfig?.token || appleHealthSyncState === 'syncing'}
@@ -1145,17 +1166,22 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
               </button>
             </div>
             <p className="text-[11px] text-[#78716C]">
-              如於 Mac 下載或主畫面未能直接跳轉，可點{' '}
+              iOS 限制咗網頁唔可以直接用 <code className="font-mono">shortcuts://</code> 網址匯入非 iCloud 連結；下載後喺 iPhone{' '}
+              <span className="font-semibold text-[#171717]">Files → Downloads</span> 點一下檔案即可直接匯入（亦可於 Safari 開{' '}
               <a
                 href="./fittracker-apple-health.shortcut"
-                target="_blank"
-                rel="noopener noreferrer"
+                download="FitTracker-AppleHealth.shortcut"
                 className="text-[#171717] underline font-medium"
               >
-                直接下載 .shortcut 檔案
+                直連檔案
               </a>
-              （雙擊即可加入 Mac / iCloud 捷徑同步至 iPhone）。
+              ）。
             </p>
+            {shortcutNotice && (
+              <div className="px-2.5 py-2 rounded text-xs font-medium border bg-[#EDF3EC] text-[#2E5A36] border-[#B8D4BC]">
+                {shortcutNotice}
+              </div>
+            )}
 
             <div className="flex items-center justify-between py-1.5 border-t border-[#DCDAD2]">
               <div>
@@ -1196,24 +1222,29 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                 <p className="font-bold">首次設定（只需做 1 次，約 1 分鐘）：</p>
                 <ol className="list-decimal ml-4 space-y-1 text-[11px] text-[#57534E]">
                   <li>
-                    先確保上方「02 GitHub 私人雲端同步」已填好 Token，再撳一次右邊{' '}
+                    先去 iPhone <span className="font-semibold text-[#171717]">Settings → Apps → Shortcuts</span>，開啟{' '}
+                    <span className="font-semibold text-[#171717]">Private Sharing</span>（允許匯入檔案捷徑）。
+                  </li>
+                  <li>
+                    確保上方「02 GitHub 私人雲端同步」已填好 Token，再撳一次右邊{' '}
                     <span className="font-semibold text-[#171717]">「初始化 / 拉取雲端健康數據」</span>。
                   </li>
                   <li>
-                    用 iPhone Safari 開呢頁，點{' '}
-                    <span className="font-semibold text-[#171717]">「下載 iPhone 自動同步捷徑」</span>
-                    ，加入捷徑時貼入同一條 GitHub Token。
+                    撳左邊 <span className="font-semibold text-[#171717]">「下載 iPhone 捷徑檔 (.shortcut)」</span> → 點彈出嘅{' '}
+                    <span className="font-semibold text-[#171717]">Download</span>，然後打開 iPhone{' '}
+                    <span className="font-semibold text-[#171717]">Files → Downloads</span> 點一下{' '}
+                    <code className="font-mono bg-[#ECEBE4] px-1">FitTracker-AppleHealth</code>，貼入同一條 GitHub Token 加入捷徑。
                   </li>
                   <li>
-                    喺 iPhone「捷徑」App 入面點一下執行，彈出「健康」權限時揀{' '}
-                    <span className="font-semibold text-[#171717]">「全部開啟 → 允許」</span>
-                    。（如中文 iOS 首次打開見健康類型空白，入編輯點一下揀返體重／體脂率／睡眠／活動能量／步數／運動時間即可。）
+                    喺 <span className="font-semibold text-[#171717]">Shortcuts</span> 點一下呢條捷徑試跑一次，彈出 Health 權限時揀{' '}
+                    <span className="font-semibold text-[#171717]">Turn On All → Allow</span>。
                   </li>
                   <li>
-                    打開「捷徑」底部 <span className="font-semibold text-[#171717]">「自動化」</span> →{' '}
+                    去 Shortcuts 底部 <span className="font-semibold text-[#171717]">Automation</span> →{' '}
                     <code className="font-mono bg-[#ECEBE4] px-1">+</code> →{' '}
-                    <span className="font-semibold text-[#171717]">「特定時間」</span>（建議每日 09:00 及 23:30）→ 揀{' '}
-                    <span className="font-semibold text-[#171717]">「立即執行」</span> → 揀呢條捷徑。之後每日背景自動同步！
+                    <span className="font-semibold text-[#171717]">Time of Day</span>（例如每日 09:00 及 23:30）→ 揀{' '}
+                    <span className="font-semibold text-[#171717]">Run Immediately</span> → 揀{' '}
+                    <code className="font-mono bg-[#ECEBE4] px-1">FitTracker-AppleHealth</code>。之後每日背景自動同步！
                   </li>
                 </ol>
               </div>
