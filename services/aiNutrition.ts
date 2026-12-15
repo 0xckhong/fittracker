@@ -4,6 +4,8 @@
  * with zero Netlify dependency and automatic fallback to $0 free vision/text models.
  */
 
+import { AtlasMuscleId, MachineLoadType } from '../types';
+
 export type AiModelTier = 'auto' | 'free';
 
 export type LabelLookup = {
@@ -164,7 +166,16 @@ function parseModelJson(text: string): any | null {
     for (let i = blocks.length - 1; i >= 0; i--) {
       try {
         const parsed = JSON.parse(blocks[i]);
-        if (parsed && typeof parsed === 'object' && ('calories' in parsed || 'protein' in parsed || 'found' in parsed)) {
+        if (
+          parsed &&
+          typeof parsed === 'object' &&
+          ('calories' in parsed ||
+            'protein' in parsed ||
+            'found' in parsed ||
+            'brand' in parsed ||
+            'muscle' in parsed ||
+            'name' in parsed)
+        ) {
           return parsed;
         }
       } catch {
@@ -404,7 +415,7 @@ async function callOpenRouter(
 
   const activeTier = tier || readAiModelTier();
   const perModelTimeoutMs = kind === 'vision' ? 15000 : 12000;
-  const requireNonZeroMacros = kind === 'text';
+  const requireNonZeroMacros = kind === 'text' && !messages.some((m) => String(m?.content || '').includes('MACHINE_SCHEMA'));
   const failures: string[] = [];
 
   // 1) Try fast paid Flash models first if in 'auto' mode and account isn't known $0 credit
@@ -607,6 +618,180 @@ export async function estimateFromPhoto(
       sourceTitle: '',
       modelUsed,
       message: labelRead ? `已讀取營養標籤（${shortModel}），確認先入帳。` : `相片 AI 估算（${shortModel}），確認先入帳。`,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export interface IdentifiedGymMachine {
+  brand: string;
+  series: string;
+  code: string;
+  name: string;
+  zh: string;
+  load: MachineLoadType;
+  muscle: AtlasMuscleId;
+  unilateral: boolean;
+  tip: string;
+  modelUsed: string;
+}
+
+const VALID_MUSCLE_IDS: AtlasMuscleId[] = [
+  'upper-chest',
+  'mid-chest',
+  'front-delt',
+  'side-delt',
+  'rear-delt',
+  'traps',
+  'lats',
+  'mid-back',
+  'lower-back',
+  'biceps',
+  'triceps',
+  'forearms',
+  'abs',
+  'obliques',
+  'quads',
+  'adductors',
+  'glutes',
+  'hamstrings',
+  'calves',
+];
+
+function normalizeLoadType(raw: unknown): MachineLoadType {
+  const s = String(raw || '').toLowerCase();
+  if (s.includes('plate')) return 'plate';
+  if (s.includes('cable') || s.includes('pulley')) return 'cable';
+  if (s.includes('body')) return 'bodyweight';
+  if (s.includes('free') || s.includes('dumbbell') || s.includes('barbell')) return 'free';
+  return 'pin';
+}
+
+function normalizeMuscleId(raw: unknown): AtlasMuscleId {
+  const s = String(raw || '').trim().toLowerCase();
+  if (VALID_MUSCLE_IDS.includes(s as AtlasMuscleId)) return s as AtlasMuscleId;
+  if (s.includes('upper') && s.includes('chest')) return 'upper-chest';
+  if (s.includes('chest') || s.includes('pec')) return 'mid-chest';
+  if (s.includes('rear') && s.includes('delt')) return 'rear-delt';
+  if (s.includes('side') || s.includes('lateral')) return 'side-delt';
+  if (s.includes('front') || s.includes('shoulder') || s.includes('delt')) return 'front-delt';
+  if (s.includes('trap') || s.includes('shrug')) return 'traps';
+  if (s.includes('lat') || s.includes('pulldown')) return 'lats';
+  if (s.includes('lower') && s.includes('back')) return 'lower-back';
+  if (s.includes('back') || s.includes('row') || s.includes('rhomboid')) return 'mid-back';
+  if (s.includes('bicep') || s.includes('scott') || s.includes('preacher')) return 'biceps';
+  if (s.includes('tricep') || s.includes('dip')) return 'triceps';
+  if (s.includes('forearm') || s.includes('wrist') || s.includes('grip')) return 'forearms';
+  if (s.includes('oblique') || s.includes('rotary') || s.includes('torso')) return 'obliques';
+  if (s.includes('ab') || s.includes('crunch') || s.includes('core')) return 'abs';
+  if (s.includes('adduct')) return 'adductors';
+  if (s.includes('glute') || s.includes('abduct') || s.includes('hip thrust') || s.includes('booty')) return 'glutes';
+  if (s.includes('hamstring') || s.includes('leg curl')) return 'hamstrings';
+  if (s.includes('calf') || s.includes('calves')) return 'calves';
+  if (s.includes('quad') || s.includes('squat') || s.includes('leg press') || s.includes('leg ext')) return 'quads';
+  return 'mid-chest';
+}
+
+const MACHINE_PROMPT_SPEC = `MACHINE_SCHEMA: Identify this commercial gym machine or strength exercise.
+Look closely at the frame geometry, logo/plaque (e.g. Hammer Strength, Panatta, gym80, Newtech ONHIM / M Torture, Booty Builder, Glute Builder, Life Fitness, Technogym, Matrix, Precor, Cybex, Nautilus, Hoist, Arsenal, Prime, Gymleco, Freemotion), movement arms, weight horns (plate-loaded) vs weight stack (pin-loaded) vs cables.
+
+Rules:
+- "muscle" MUST be one of: ${VALID_MUSCLE_IDS.join(', ')}
+- "load" MUST be one of: "plate", "pin", "cable", "free", "bodyweight"
+- "name": official English model / movement name (without repeating brand if already in "brand", e.g. "ISO-Lateral Incline Press" or "Super Pendulum Squat")
+- "zh": concise Hong Kong Cantonese / Traditional Chinese machine description (e.g. "掛片獨立臂上斜推胸機")
+- "tip": ONE short Cantonese setup/form cue (e.g. "座椅調至手柄齊下胸，手肘微收 30° 推出。")
+
+Return ONLY valid JSON (no markdown):
+{"brand": string, "series": string, "code": string, "name": string, "zh": string, "load": "plate"|"pin"|"cable"|"free"|"bodyweight", "muscle": string, "unilateral": boolean, "tip": string}`;
+
+/** Identify a gym machine from a photo of the machine or its serial/instruction placard via OpenRouter Vision. */
+export async function identifyGymMachineFromPhoto(
+  dataUrl: string,
+  note?: string,
+  apiKeyOverride?: string,
+  tierOverride?: AiModelTier
+): Promise<IdentifiedGymMachine> {
+  const key = (apiKeyOverride ?? readAiApiKey()).trim();
+  if (!key) throw new Error('KEY_REQUIRED');
+  if (!dataUrl.startsWith('data:image/')) {
+    throw new Error('相片格式唔支援，請重新影一張相再試。');
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 42000);
+  try {
+    const cleanedNote = cleanNote(note);
+    const prompt = cleanedNote
+      ? `${MACHINE_PROMPT_SPEC}\n\nUser hint: ${cleanedNote}`
+      : MACHINE_PROMPT_SPEC;
+    const { raw, modelUsed } = await callOpenRouter(
+      key,
+      [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: prompt },
+            { type: 'image_url', image_url: { url: dataUrl } },
+          ],
+        },
+      ],
+      controller.signal,
+      tierOverride,
+      'vision'
+    );
+
+    const shortModel = modelUsed.split('/').pop() || modelUsed;
+    return {
+      brand: String(raw?.brand || 'Commercial').trim() || 'Commercial',
+      series: String(raw?.series || 'Strength').trim() || 'Strength',
+      code: String(raw?.code || 'AI').trim() || 'AI',
+      name: String(raw?.name || 'Strength Machine').trim() || 'Strength Machine',
+      zh: String(raw?.zh || raw?.name || '重訓器械').trim(),
+      load: normalizeLoadType(raw?.load),
+      muscle: normalizeMuscleId(raw?.muscle),
+      unilateral: Boolean(raw?.unilateral),
+      tip: String(raw?.tip || '').trim(),
+      modelUsed: shortModel,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Identify / classify a gym machine from model text (e.g. "Panatta 1FW087" or "Newtech 坐姿側平舉"). */
+export async function identifyGymMachineFromText(
+  query: string,
+  apiKeyOverride?: string,
+  tierOverride?: AiModelTier
+): Promise<IdentifiedGymMachine> {
+  const key = (apiKeyOverride ?? readAiApiKey()).trim();
+  if (!key) throw new Error('KEY_REQUIRED');
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 36000);
+  try {
+    const prompt = `${MACHINE_PROMPT_SPEC}\n\nMachine text / model number provided by user: "${cleanNote(query)}"`;
+    const { raw, modelUsed } = await callOpenRouter(
+      key,
+      [{ role: 'user', content: prompt }],
+      controller.signal,
+      tierOverride,
+      'text'
+    );
+    const shortModel = modelUsed.split('/').pop() || modelUsed;
+    return {
+      brand: String(raw?.brand || 'Commercial').trim() || 'Commercial',
+      series: String(raw?.series || 'Strength').trim() || 'Strength',
+      code: String(raw?.code || 'AI').trim() || 'AI',
+      name: String(raw?.name || query).trim() || query,
+      zh: String(raw?.zh || query).trim() || query,
+      load: normalizeLoadType(raw?.load),
+      muscle: normalizeMuscleId(raw?.muscle),
+      unilateral: Boolean(raw?.unilateral),
+      tip: String(raw?.tip || '').trim(),
+      modelUsed: shortModel,
     };
   } finally {
     clearTimeout(timer);

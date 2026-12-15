@@ -18,8 +18,16 @@ import {
   WorkoutTemplate,
   ExerciseSet,
   CustomExercise,
+  AppSettings,
+  GymPreferences,
 } from '../types';
 import { EXERCISE_DATABASE, DatabaseExercise } from '../exerciseDatabase';
+import {
+  ATLAS_MUSCLE_MAP,
+  getAllCatalogItems,
+  getSeatNoteForExercise,
+} from '../machineCatalog';
+import { MuscleAtlas, QueuedAtlasExercise } from './MuscleAtlas';
 
 interface WorkoutTrackerProps {
   workouts: WorkoutSession[];
@@ -31,6 +39,8 @@ interface WorkoutTrackerProps {
   setSelectedDate: React.Dispatch<React.SetStateAction<string>>;
   customExercises: CustomExercise[];
   setCustomExercises: React.Dispatch<React.SetStateAction<CustomExercise[]>>;
+  appSettings?: AppSettings;
+  setAppSettings?: React.Dispatch<React.SetStateAction<AppSettings>>;
   pendingTemplateEdit?: string | null;
   onPendingTemplateHandled?: () => void;
   onTemplateEditorClosed?: () => void;
@@ -55,12 +65,15 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
   setSelectedDate,
   customExercises,
   setCustomExercises,
+  appSettings,
+  setAppSettings,
   pendingTemplateEdit,
   onPendingTemplateHandled,
   onTemplateEditorClosed,
 }) => {
   const [showAddModal, setShowAddModal] = useState(false);
-  const [trainPane, setTrainPane] = useState<'day' | 'week'>('day');
+  const [showAtlasPickerModal, setShowAtlasPickerModal] = useState(false);
+  const [trainPane, setTrainPane] = useState<'day' | 'atlas' | 'week'>('day');
   const [sessionName, setSessionName] = useState('');
   const [sessionDate, setSessionDate] = useState(selectedDate);
   const [editingWorkoutId, setEditingWorkoutId] = useState<string | null>(null);
@@ -226,14 +239,36 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
     return list;
   }, [selectedMuscle, selectedEquipment, selectedType, searchQuery, unifiedDb]);
 
+  const catalogItems = useMemo(
+    () => getAllCatalogItems(appSettings?.gymPrefs),
+    [appSettings?.gymPrefs]
+  );
+
+  const handleUpdateGymPrefs = (updater: (prev: GymPreferences) => GymPreferences) => {
+    setAppSettings?.((prev) => ({
+      ...(prev || {}),
+      gymPrefs: updater(prev?.gymPrefs || {}),
+    }));
+  };
+
   const getMuscleFocus = (session: WorkoutSession) => {
     const muscles = new Set<string>();
     session.exercises.forEach((ex) => {
       const dbEx =
         unifiedDb.find((d) => d.name === ex.name) ||
         EXERCISE_DATABASE.find((d) => d.name === ex.name);
-      if (dbEx) muscles.add(dbEx.muscleGroup);
-      else if (ex.type === 'cardio') muscles.add('Cardio');
+      if (dbEx) {
+        muscles.add(dbEx.muscleGroup);
+        return;
+      }
+      const catMatch = catalogItems.find(
+        (m) =>
+          m.workoutName.toLowerCase() === ex.name.trim().toLowerCase() ||
+          m.name.toLowerCase() === ex.name.trim().toLowerCase()
+      );
+      if (catMatch) {
+        muscles.add(ATLAS_MUSCLE_MAP[catMatch.muscle]?.muscleGroup || 'Strength');
+      } else if (ex.type === 'cardio') muscles.add('Cardio');
       else if (ex.type === 'sport') muscles.add('Sport');
       else muscles.add('Custom');
     });
@@ -265,9 +300,10 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
   const nid = () =>
     Math.random().toString(36).substr(2, 9) + Date.now() + Math.random().toString(36).slice(2, 6);
 
-  const addExercise = (type: ExerciseType, name: string, videoUrl?: string) => {
+  const addExercise = (type: ExerciseType, name: string, videoUrl?: string, initialRemark = '') => {
     const defaultSets = 4;
     const defaultReps = 10;
+    const savedSeat = initialRemark || getSeatNoteForExercise(name, appSettings?.gymPrefs);
     const ex: Exercise = {
       id: nid(),
       name,
@@ -286,9 +322,67 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
       duration: type !== 'strength' ? 30 : undefined,
       caloriesBurned: 100,
       videoUrl,
-      remark: '',
+      remark: savedSeat || '',
     };
     setExercises((prev) => [...prev, ex]);
+  };
+
+  const getLastSummaryForCatalog = (workoutName: string): string | null => {
+    const hist = getHistoricalData(workoutName);
+    if (!hist.length || !hist[0].sets.length) return null;
+    const topSet = hist[0].sets.reduce(
+      (best, cur) => (cur.weight > best.weight ? cur : best),
+      hist[0].sets[0]
+    );
+    return `${topSet.weight}kg×${topSet.reps} (${hist[0].date})`;
+  };
+
+  const buildExerciseFromAtlas = (entry: QueuedAtlasExercise): Exercise => {
+    const defaultSets = 4;
+    const defaultReps = 10;
+    const hist = getHistoricalData(entry.item.workoutName);
+    const lastSets = hist[0]?.sets || [];
+    const setsData: ExerciseSet[] = Array.from({ length: defaultSets }, (_, idx) => {
+      const ref = lastSets[idx] || lastSets[lastSets.length - 1];
+      return {
+        id: nid(),
+        reps: ref?.reps ?? defaultReps,
+        weight: ref?.weight ?? 0,
+      };
+    });
+    return {
+      id: nid(),
+      name: entry.item.workoutName,
+      type: 'strength',
+      sets: defaultSets,
+      reps: defaultReps,
+      weight: setsData[0]?.weight ?? 0,
+      setsData,
+      caloriesBurned: 100,
+      videoUrl: entry.item.videoUrl,
+      remark: entry.seatNote || '',
+    };
+  };
+
+  const handleStartSessionFromAtlas = (
+    entries: QueuedAtlasExercise[],
+    suggestedTitle: string
+  ) => {
+    if (entries.length === 0) return;
+    setEditingWorkoutId(null);
+    setEditingTemplateId(null);
+    setSessionName(suggestedTitle);
+    setExercises(entries.map(buildExerciseFromAtlas));
+    setSessionDate(selectedDate);
+    setIncludeInNetCalories(false);
+    setIsDeleting(false);
+    setPendingTemplateOverwrite(null);
+    setTemplateNotice('');
+    setShowAddModal(true);
+  };
+
+  const handleQuickAddFromAtlasModal = (entry: QueuedAtlasExercise) => {
+    setExercises((prev) => [...prev, buildExerciseFromAtlas(entry)]);
   };
 
   const addCustomAndUse = () => {
@@ -669,7 +763,7 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
           <button
             type="button"
             onClick={() => setTrainPane('day')}
-            className={`px-2.5 py-0.5 rounded-sm font-medium transition-colors ${
+            className={`px-2 py-0.5 rounded-sm font-medium transition-colors ${
               trainPane === 'day' ? 'bg-[#171717] text-[#F5F5F1]' : 'text-[#57534E]'
             }`}
           >
@@ -677,8 +771,17 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setTrainPane('atlas')}
+            className={`px-2 py-0.5 rounded-sm font-medium transition-colors ${
+              trainPane === 'atlas' ? 'bg-[#171717] text-[#F5F5F1]' : 'text-[#57534E]'
+            }`}
+          >
+            肌群圖譜
+          </button>
+          <button
+            type="button"
             onClick={() => setTrainPane('week')}
-            className={`px-2.5 py-0.5 rounded-sm font-medium transition-colors ${
+            className={`px-2 py-0.5 rounded-sm font-medium transition-colors ${
               trainPane === 'week' ? 'bg-[#171717] text-[#F5F5F1]' : 'text-[#57534E]'
             }`}
           >
@@ -691,7 +794,11 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
       <div className="py-2 border-b border-[#DCDAD2] flex items-end justify-between gap-2">
         <div>
           <span className="text-xs text-[#57534E]">
-            {trainPane === 'day' ? '當日訓練總計' : '歷史訓練檔案'}
+            {trainPane === 'day'
+              ? '當日訓練總計'
+              : trainPane === 'atlas'
+              ? '肌群圖譜與商用機型庫'
+              : '歷史訓練檔案'}
           </span>
           {trainPane === 'day' ? (
             todaySessions.length > 0 ? (
@@ -707,6 +814,15 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
             ) : (
               <p className="text-[16px] font-bold text-[#57534E] mt-0.5">未有訓練紀錄</p>
             )
+          ) : trainPane === 'atlas' ? (
+            <div className="flex items-baseline gap-2 mt-0.5">
+              <span className="font-mono text-[22px] leading-none font-bold text-[#171717]">
+                {catalogItems.length}
+              </span>
+              <span className="font-mono text-xs text-[#57534E]">
+                款商用機型與自由重量 · 點肌群揀機開練
+              </span>
+            </div>
           ) : (
             <div className="flex items-baseline gap-2 mt-0.5">
               <span className="font-mono text-[24px] leading-none font-bold text-[#171717]">
@@ -720,6 +836,15 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {trainPane !== 'atlas' && (
+            <button
+              type="button"
+              onClick={() => setTrainPane('atlas')}
+              className="px-2.5 py-1.5 border border-[#171717] bg-[#FAF9F6] rounded text-xs font-semibold text-[#171717]"
+            >
+              肌群揀機
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowLibraryManager(true)}
@@ -944,6 +1069,17 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
             )}
           </div>
         </div>
+      )}
+
+      {/* MUSCLE ATLAS & COMMERCIAL MACHINE CATALOG VIEW */}
+      {trainPane === 'atlas' && (
+        <MuscleAtlas
+          mode="page"
+          gymPrefs={appSettings?.gymPrefs}
+          onUpdateGymPrefs={handleUpdateGymPrefs}
+          onStartSessionWithItems={handleStartSessionFromAtlas}
+          getLastSummary={getLastSummaryForCatalog}
+        />
       )}
 
       {/* ALL WORKOUT HISTORY VIEW */}
@@ -1252,6 +1388,7 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
                     {exercises.map((ex, index) => {
                       const hist = ex.type === 'strength' ? getHistoricalData(ex.name) : [];
                       const lastRecord = hist[0];
+                      const savedSeat = getSeatNoteForExercise(ex.name, appSettings?.gymPrefs);
                       const inCustomLib = customExercises.some(
                         (c) => c.name.toLowerCase() === ex.name.trim().toLowerCase()
                       );
@@ -1262,6 +1399,7 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
                           className="border border-[#CFCBC0] bg-[#FAF9F6] rounded p-2.5 space-y-2"
                         >
                           {/* Exercise Title & Controls */}
+                          <div className="space-y-0.5">
                           <div className="flex items-center gap-1.5">
                             <span className="font-mono text-xs font-bold text-[#78716C] shrink-0">
                               {String(index + 1).padStart(2, '0')}
@@ -1338,6 +1476,12 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
                                 <X className="w-3.5 h-3.5" />
                               </button>
                             </div>
+                          </div>
+                          {savedSeat && (
+                            <p className="font-mono text-[11px] text-[#57534E] pl-6">
+                              器材設定：{savedSeat}
+                            </p>
+                          )}
                           </div>
 
                           {/* Strength Set Rows */}
@@ -1524,7 +1668,16 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
               {/* COMPACT EXERCISE PICKER */}
               <div className="border-t border-[#171717] pt-3 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#171717]">加入動作</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-[#171717]">加入動作</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowAtlasPickerModal(true)}
+                      className="px-2.5 py-1 bg-[#171717] text-[#F5F5F1] rounded text-[11px] font-semibold"
+                    >
+                      + 從人體肌群圖揀機 / Free Weight
+                    </button>
+                  </div>
                   <div className="flex items-center border border-[#CFCBC0] rounded p-0.5 text-xs">
                     {(
                       [
@@ -1883,6 +2036,40 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
                   ))}
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* IN-SESSION MUSCLE ATLAS PICKER OVERLAY */}
+      {showAtlasPickerModal && (
+        <div className="fixed inset-0 z-[320] bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-[#F5F5F1] text-[#171717] border border-[#171717] sm:rounded-md w-full max-w-4xl h-[90dvh] flex flex-col overflow-hidden">
+            <div className="px-3.5 py-2.5 border-b border-[#171717] bg-[#FAF9F6] flex items-center justify-between shrink-0">
+              <div>
+                <h2 className="text-sm font-bold">人體肌群圖譜揀機 / Free Weight</h2>
+                <p className="font-mono text-[11px] text-[#78716C]">
+                  目前課表已有 {exercises.length} 個動作 · 點「+ 加入課表」即自動帶入上次重量與格數
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAtlasPickerModal(false)}
+                className="px-3 py-1 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold"
+              >
+                返回記組數
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3">
+              <MuscleAtlas
+                mode="modal"
+                gymPrefs={appSettings?.gymPrefs}
+                onUpdateGymPrefs={handleUpdateGymPrefs}
+                onQuickAddDirect={handleQuickAddFromAtlasModal}
+                alreadyInSessionNames={exercises.map((e) => e.name)}
+                getLastSummary={getLastSummaryForCatalog}
+                onCloseModal={() => setShowAtlasPickerModal(false)}
+              />
             </div>
           </div>
         </div>

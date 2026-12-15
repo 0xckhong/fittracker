@@ -27,7 +27,7 @@ import { Dashboard } from './components/Dashboard';
 import { NutritionTracker } from './components/NutritionTracker';
 import { WorkoutTracker } from './components/WorkoutTracker';
 import { ProfileSettings } from './components/ProfileSettings';
-import { UserProfile, FoodLogEntry, WorkoutSession, MacroPreset, FoodItem, WorkoutTemplate, WeightEntry, DailyGoal, SleepEntry, CustomExercise, AppSettings, DailyHealthActivity, withoutClientApiKey } from './types';
+import { UserProfile, FoodLogEntry, WorkoutSession, MacroPreset, FoodItem, WorkoutTemplate, WeightEntry, DailyGoal, SleepEntry, CustomExercise, AppSettings, DailyHealthActivity, withoutClientApiKey, mergeGymPrefs } from './types';
 
 import { storage } from './services/storage';
 import {
@@ -385,7 +385,15 @@ const App: React.FC = () => {
         if (data.healthActivity && typeof data.healthActivity === 'object') {
           setHealthActivity(prev => mergeHealthActivity(prev, data.healthActivity));
         }
-        if (data.appSettings) setAppSettings(prev => withoutClientApiKey({ ...prev, ...data.appSettings }));
+        if (data.appSettings) {
+          setAppSettings(prev =>
+            withoutClientApiKey({
+              ...prev,
+              ...data.appSettings,
+              gymPrefs: mergeGymPrefs(prev?.gymPrefs, data.appSettings?.gymPrefs),
+            })
+          );
+        }
       }
       dirtySinceCloudSyncRef.current = false;
       const updatedCfg = readCloudConfig();
@@ -722,7 +730,15 @@ const App: React.FC = () => {
       if (data.healthActivity && typeof data.healthActivity === 'object') {
         setHealthActivity(prev => mergeHealthActivity(prev, data.healthActivity));
       }
-      if (data.appSettings) setAppSettings(prev => withoutClientApiKey({ ...prev, ...data.appSettings }));
+      if (data.appSettings) {
+        setAppSettings(prev =>
+          withoutClientApiKey({
+            ...prev,
+            ...data.appSettings,
+            gymPrefs: mergeGymPrefs(prev?.gymPrefs, data.appSettings?.gymPrefs),
+          })
+        );
+      }
     }
     setHasUnsavedChanges(true);
     setPendingImportData(null);
@@ -738,7 +754,7 @@ const App: React.FC = () => {
     switch (activeTab) {
       case 'dashboard': return <Dashboard {...commonProps} includeAppleHealthBurnInNet={Boolean(appSettings?.includeAppleHealthBurnInNet)} />;
       case 'nutrition': return <NutritionTracker foodLogs={foodLogs} setFoodLogs={setFoodLogs} profile={profile} dailyGoals={dailyGoals} favorites={favorites} setFavorites={setFavorites} selectedDate={selectedDate} setSelectedDate={setSelectedDate} />;
-      case 'workouts': return <WorkoutTracker workouts={workouts} setWorkouts={setWorkouts} templates={workoutTemplates} setTemplates={setWorkoutTemplates} profile={profile} selectedDate={selectedDate} setSelectedDate={setSelectedDate} customExercises={customExercises} setCustomExercises={setCustomExercises} pendingTemplateEdit={pendingTemplateEdit} onPendingTemplateHandled={() => setPendingTemplateEdit(null)} onTemplateEditorClosed={() => setActiveTab('profile')} />;
+      case 'workouts': return <WorkoutTracker workouts={workouts} setWorkouts={setWorkouts} templates={workoutTemplates} setTemplates={setWorkoutTemplates} profile={profile} selectedDate={selectedDate} setSelectedDate={setSelectedDate} customExercises={customExercises} setCustomExercises={setCustomExercises} appSettings={appSettings} setAppSettings={setAppSettings} pendingTemplateEdit={pendingTemplateEdit} onPendingTemplateHandled={() => setPendingTemplateEdit(null)} onTemplateEditorClosed={() => setActiveTab('profile')} />;
       case 'profile': return <ProfileSettings {...commonProps} workoutTemplates={workoutTemplates} setPresets={setMacroPresets} setFoodLogs={setFoodLogs} setFavorites={setFavorites} setWorkouts={setWorkouts} setWorkoutTemplates={setWorkoutTemplates} onLinkFile={linkLocalFile} isLinked={isLinked} appSettings={appSettings} setAppSettings={setAppSettings} customExercises={customExercises} setCustomExercises={setCustomExercises} onEditTemplate={(id) => { setPendingTemplateEdit(id); setActiveTab('workouts'); }} cloudConfig={cloudConfig} onUpdateCloudConfig={updateCloudConfig} cloudMeta={cloudMeta} cloudSyncState={cloudSyncState} cloudMessage={cloudMessage} onCloudPush={() => handleCloudPush(false)} onCloudPull={(mode) => handleCloudPull(mode, false)} onCheckCloud={() => checkCloudStatus(false)} appleHealthSyncState={appleHealthSyncState} appleHealthMessage={appleHealthMessage} onSyncAppleHealth={() => handleSyncAppleHealth(true)} />;
       default: return <Dashboard {...commonProps} includeAppleHealthBurnInNet={Boolean(appSettings?.includeAppleHealthBurnInNet)} />;
     }

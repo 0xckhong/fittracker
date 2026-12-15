@@ -137,9 +137,105 @@ export interface DailyHealthActivity {
   updatedAt?: string;
 }
 
+export type AtlasMuscleId =
+  | 'upper-chest'
+  | 'mid-chest'
+  | 'front-delt'
+  | 'side-delt'
+  | 'rear-delt'
+  | 'traps'
+  | 'lats'
+  | 'mid-back'
+  | 'lower-back'
+  | 'biceps'
+  | 'triceps'
+  | 'forearms'
+  | 'abs'
+  | 'obliques'
+  | 'quads'
+  | 'adductors'
+  | 'glutes'
+  | 'hamstrings'
+  | 'calves';
+
+export type MachineLoadType = 'plate' | 'pin' | 'cable' | 'free' | 'bodyweight';
+
+export interface CustomGymMachine {
+  id: string;
+  muscle: AtlasMuscleId;
+  secondaryMuscles?: AtlasMuscleId[];
+  brand: string;
+  series?: string;
+  code?: string;
+  name: string;
+  zh: string;
+  load: MachineLoadType;
+  unilateral?: boolean;
+  videoUrl?: string;
+  createdAt?: number;
+}
+
+export interface CustomGymBranch {
+  id: string;
+  name: string;
+  brands?: string[];
+}
+
+export interface GymPreferences {
+  activeGymId?: string; // e.g. 'efx-lohas'
+  onlyStarred?: boolean;
+  /** Map of gymBranchId -> array of machine IDs confirmed present (or overrides: '!id' means explicitly unstarred from default) */
+  branchStars?: Record<string, string[]>;
+  /** Map of canonical exercise/machine name or machineId -> user seat/pin note (e.g. 'Seat #4 · Pad #2') */
+  seatNotes?: Record<string, string>;
+  /** User-added custom branches / gyms */
+  customBranches?: CustomGymBranch[];
+  /** AI-scanned or manually added custom commercial machines (text only, no base64 images) */
+  customMachines?: CustomGymMachine[];
+}
+
 export interface AppSettings {
   preferredAiProvider?: 'gemini' | 'google_search';
   includeAppleHealthBurnInNet?: boolean;
+  gymPrefs?: GymPreferences;
+}
+
+export function mergeGymPrefs(
+  current: GymPreferences | undefined,
+  incoming: GymPreferences | undefined
+): GymPreferences | undefined {
+  if (!current && !incoming) return undefined;
+  if (!current) return incoming;
+  if (!incoming) return current;
+
+  const branchStars: Record<string, string[]> = { ...(current.branchStars || {}) };
+  for (const [branchId, stars] of Object.entries(incoming.branchStars || {})) {
+    const mergedSet = new Set([...(branchStars[branchId] || []), ...(stars || [])]);
+    branchStars[branchId] = Array.from(mergedSet);
+  }
+
+  const curBranches = current.customBranches || [];
+  const curBranchIds = new Set(curBranches.map((b) => b.id));
+  const customBranches = [
+    ...curBranches,
+    ...(incoming.customBranches || []).filter((b) => !curBranchIds.has(b.id)),
+  ];
+
+  const curMachines = current.customMachines || [];
+  const curMachineIds = new Set(curMachines.map((m) => m.id));
+  const customMachines = [
+    ...curMachines,
+    ...(incoming.customMachines || []).filter((m) => !curMachineIds.has(m.id)),
+  ];
+
+  return {
+    activeGymId: incoming.activeGymId || current.activeGymId,
+    onlyStarred: incoming.onlyStarred ?? current.onlyStarred,
+    branchStars,
+    seatNotes: { ...(current.seatNotes || {}), ...(incoming.seatNotes || {}) },
+    customBranches,
+    customMachines,
+  };
 }
 
 /** Drop any client-saved model key. The live key stays in Netlify env. */

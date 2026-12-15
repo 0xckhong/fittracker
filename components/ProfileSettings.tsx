@@ -26,6 +26,7 @@ import {
   CustomExercise,
   DailyHealthActivity,
   withoutClientApiKey,
+  mergeGymPrefs,
 } from '../types';
 import {
   parseAppleHealthAnyFile,
@@ -704,7 +705,13 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
           }
         }
         if (setAppSettings && data.appSettings)
-          setAppSettings((prev) => withoutClientApiKey({ ...prev, ...data.appSettings }));
+          setAppSettings((prev) =>
+            withoutClientApiKey({
+              ...prev,
+              ...data.appSettings,
+              gymPrefs: mergeGymPrefs(prev?.gymPrefs, data.appSettings?.gymPrefs),
+            })
+          );
       } else {
         const dataRows = pendingFileContent
           .split('\n')

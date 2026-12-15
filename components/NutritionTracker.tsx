@@ -476,7 +476,7 @@ const rawWebSafeDataUrl = async (file: File): Promise<string> => {
   }
 };
 
-const preparePhotoUpload = async (file: File): Promise<string> => {
+export const preparePhotoUpload = async (file: File): Promise<string> => {
   if (file.size < 800 || file.size > 80_000_000) return '';
   await yieldToUi();
 
