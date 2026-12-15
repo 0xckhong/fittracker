@@ -9,6 +9,7 @@ import {
   Copy,
   ChevronRight,
   ChevronLeft,
+  RefreshCw,
 } from 'lucide-react';
 import {
   WorkoutSession,
@@ -26,6 +27,7 @@ import {
   ATLAS_MUSCLE_MAP,
   getAllCatalogItems,
   getSeatNoteForExercise,
+  inferAtlasMuscleFromName,
 } from '../machineCatalog';
 import { MuscleAtlas, QueuedAtlasExercise } from './MuscleAtlas';
 
@@ -73,6 +75,8 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
 }) => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [showAtlasPickerModal, setShowAtlasPickerModal] = useState(false);
+  const [swappingExerciseId, setSwappingExerciseId] = useState<string | null>(null);
+  const [swapMigrateHistory, setSwapMigrateHistory] = useState<boolean>(false);
   const [trainPane, setTrainPane] = useState<'day' | 'atlas' | 'week'>('day');
   const [sessionName, setSessionName] = useState('');
   const [sessionDate, setSessionDate] = useState(selectedDate);
@@ -383,6 +387,113 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
 
   const handleQuickAddFromAtlasModal = (entry: QueuedAtlasExercise) => {
     setExercises((prev) => [...prev, buildExerciseFromAtlas(entry)]);
+  };
+
+  const swappingExercise = useMemo(
+    () => exercises.find((e) => e.id === swappingExerciseId) || null,
+    [exercises, swappingExerciseId]
+  );
+
+  const swapUsageStats = useMemo(() => {
+    if (!swappingExercise) return { workoutsCount: 0, templatesCount: 0 };
+    const oldLower = swappingExercise.name.trim().toLowerCase();
+    if (!oldLower) return { workoutsCount: 0, templatesCount: 0 };
+    const workoutsCount = workouts.filter(
+      (w) =>
+        w.id !== editingWorkoutId &&
+        w.exercises.some(
+          (e) =>
+            e.name.trim().toLowerCase() === oldLower ||
+            displayName(e.name).trim().toLowerCase() === oldLower
+        )
+    ).length;
+    const templatesCount = templates.filter(
+      (t) =>
+        t.id !== editingTemplateId &&
+        t.exercises.some(
+          (e) =>
+            e.name.trim().toLowerCase() === oldLower ||
+            displayName(e.name).trim().toLowerCase() === oldLower
+        )
+    ).length;
+    return { workoutsCount, templatesCount };
+  }, [swappingExercise, workouts, templates, editingWorkoutId, editingTemplateId, customExercises]);
+
+  const handleConfirmSwapExercise = (entry: QueuedAtlasExercise) => {
+    if (!swappingExercise) return;
+    const oldName = swappingExercise.name.trim();
+    const oldLower = oldName.toLowerCase();
+    const newName = entry.item.workoutName;
+
+    // 1) Update the target exercise inside the current session/template editor, preserving all logged sets & weights
+    setExercises((prev) =>
+      prev.map((ex) => {
+        if (ex.id !== swappingExercise.id) return ex;
+        return {
+          ...ex,
+          name: newName,
+          type: 'strength',
+          videoUrl: entry.item.videoUrl || ex.videoUrl,
+          remark: ex.remark?.trim() ? ex.remark : entry.seatNote || '',
+        };
+      })
+    );
+
+    // 2) Optional: migrate all past workouts & saved templates with the old generic name so PR history seamlessly follows
+    if (swapMigrateHistory && oldLower && oldLower !== newName.trim().toLowerCase()) {
+      setWorkouts((prev) =>
+        prev.map((w) => {
+          const hit = w.exercises.some(
+            (e) =>
+              e.name.trim().toLowerCase() === oldLower ||
+              displayName(e.name).trim().toLowerCase() === oldLower
+          );
+          if (!hit) return w;
+          return {
+            ...w,
+            exercises: w.exercises.map((e) =>
+              e.name.trim().toLowerCase() === oldLower ||
+              displayName(e.name).trim().toLowerCase() === oldLower
+                ? { ...e, name: newName, videoUrl: entry.item.videoUrl || e.videoUrl }
+                : e
+            ),
+          };
+        })
+      );
+
+      setTemplates((prev) =>
+        prev.map((t) => {
+          const hit = t.exercises.some(
+            (e) =>
+              e.name.trim().toLowerCase() === oldLower ||
+              displayName(e.name).trim().toLowerCase() === oldLower
+          );
+          if (!hit) return t;
+          return {
+            ...t,
+            exercises: t.exercises.map((e) =>
+              e.name.trim().toLowerCase() === oldLower ||
+              displayName(e.name).trim().toLowerCase() === oldLower
+                ? { ...e, name: newName, videoUrl: entry.item.videoUrl || e.videoUrl }
+                : e
+            ),
+          };
+        })
+      );
+
+      setCustomExercises((prev) =>
+        prev.map((c) =>
+          c.name.trim().toLowerCase() === oldLower ? { ...c, name: newName } : c
+        )
+      );
+
+      setTemplateNotice(
+        `已將「${oldName}」連同 ${swapUsageStats.workoutsCount} 堂歷史及 ${swapUsageStats.templatesCount} 個範本統一轉為「${newName}」`
+      );
+    }
+
+    setSwappingExerciseId(null);
+    setSwapMigrateHistory(false);
   };
 
   const addCustomAndUse = () => {
@@ -1329,7 +1440,7 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
                 </div>
 
                 {!editingTemplateId && (
-                  <div className="col-span-5">
+                  <div className="col-span-5 min-w-0">
                     <label className="block text-[11px] text-[#57534E] mb-0.5">訓練日期</label>
                     <input
                       type="date"
@@ -1338,7 +1449,7 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
                         setSessionDate(e.target.value);
                         setSelectedDate(e.target.value);
                       }}
-                      className="w-full px-2 py-1 bg-[#FAF9F6] border border-[#CFCBC0] focus:border-[#171717] rounded font-mono text-xs outline-none"
+                      className="block w-full max-w-full min-w-0 box-border appearance-none px-2 py-1 bg-[#FAF9F6] border border-[#CFCBC0] focus:border-[#171717] rounded font-mono text-xs outline-none"
                     />
                   </div>
                 )}
@@ -1398,90 +1509,107 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
                           key={ex.id}
                           className="border border-[#CFCBC0] bg-[#FAF9F6] rounded p-2.5 space-y-2"
                         >
-                          {/* Exercise Title & Controls */}
-                          <div className="space-y-0.5">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-xs font-bold text-[#78716C] shrink-0">
-                              {String(index + 1).padStart(2, '0')}
-                            </span>
-                            <input
-                              type="text"
-                              inputMode="text"
-                              autoComplete="off"
-                              autoCorrect="off"
-                              spellCheck={false}
-                              value={ex.name}
-                              onChange={(e) => renameExerciseInSession(ex.id, e.target.value)}
-                              onBlur={() => commitExerciseName(ex.id)}
-                              placeholder="動作名稱"
-                              className="flex-1 min-w-0 bg-transparent border-b border-transparent focus:border-[#171717] py-0.5 text-[13px] font-bold text-[#171717] outline-none"
-                            />
-
-                            <div className="flex items-center gap-0.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => moveExercise(index, 'up')}
-                                disabled={index === 0}
-                                className="p-1 text-[#57534E] hover:text-[#171717] disabled:opacity-25"
-                                aria-label="上移"
-                              >
-                                <ChevronUp className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => moveExercise(index, 'down')}
-                                disabled={index === exercises.length - 1}
-                                className="p-1 text-[#57534E] hover:text-[#171717] disabled:opacity-25"
-                                aria-label="下移"
-                              >
-                                <ChevronDown className="w-3.5 h-3.5" />
-                              </button>
-                              {!inCustomLib && (
-                                <button
-                                  type="button"
-                                  onClick={() => saveExerciseToLibrary(ex)}
-                                  className="px-1.5 py-0.5 border border-[#CFCBC0] rounded text-[10px] text-[#57534E] hover:text-[#171717]"
-                                  title="儲存名稱至自訂動作庫"
-                                >
-                                  存庫
-                                </button>
-                              )}
-                              {ex.type === 'strength' && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const lastSet = ex.setsData?.[ex.setsData.length - 1];
-                                    const newSet: ExerciseSet = {
-                                      id: nid(),
-                                      reps: lastSet?.reps ?? 10,
-                                      weight: lastSet?.weight ?? 0,
-                                    };
-                                    updateExercise(ex.id, {
-                                      setsData: [...(ex.setsData || []), newSet],
-                                    });
-                                  }}
-                                  className="px-2 py-0.5 bg-[#ECEBE4] border border-[#CFCBC0] hover:border-[#171717] rounded text-[11px] font-semibold text-[#171717]"
-                                >
-                                  +組
-                                </button>
-                              )}
+                          {/* Exercise Title & Controls (2 clean compact rows so full machine names never truncate early) */}
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono text-xs font-bold text-[#78716C] shrink-0">
+                                {String(index + 1).padStart(2, '0')}
+                              </span>
+                              <input
+                                type="text"
+                                inputMode="text"
+                                autoComplete="off"
+                                autoCorrect="off"
+                                spellCheck={false}
+                                value={ex.name}
+                                onChange={(e) => renameExerciseInSession(ex.id, e.target.value)}
+                                onBlur={() => commitExerciseName(ex.id)}
+                                placeholder="動作名稱"
+                                className="flex-1 min-w-0 bg-transparent border-b border-transparent focus:border-[#171717] py-0.5 text-[13px] font-bold text-[#171717] outline-none"
+                              />
                               <button
                                 type="button"
                                 onClick={() =>
                                   setExercises((prev) => prev.filter((e) => e.id !== ex.id))
                                 }
-                                className="p-1 text-[#78716C] hover:text-[#9F2F2D]"
+                                className="p-1 text-[#78716C] hover:text-[#9F2F2D] shrink-0"
                                 aria-label="刪除動作"
                               >
                                 <X className="w-3.5 h-3.5" />
                               </button>
                             </div>
-                          </div>
-                          {savedSeat && (
-                            <p className="font-mono text-[11px] text-[#57534E] pl-6">
-                              器材設定：{savedSeat}
-                            </p>
-                          )}
+
+                            <div className="flex flex-wrap items-center justify-between gap-1.5 pl-5">
+                              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSwapMigrateHistory(false);
+                                    setSwappingExerciseId(ex.id);
+                                  }}
+                                  className="px-2 py-0.5 bg-[#ECEBE4] border border-[#CFCBC0] hover:border-[#171717] rounded text-[11px] font-semibold text-[#171717] flex items-center gap-1 shrink-0"
+                                  title="轉換為其他商用機型或 Free Weight 動作"
+                                >
+                                  <RefreshCw className="w-2.5 h-2.5" />
+                                  <span>換機 / Free Weight</span>
+                                </button>
+                                {savedSeat && (
+                                  <span className="font-mono text-[11px] text-[#57534E] truncate">
+                                    設定：{savedSeat}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-0.5 shrink-0 ml-auto">
+                                <button
+                                  type="button"
+                                  onClick={() => moveExercise(index, 'up')}
+                                  disabled={index === 0}
+                                  className="p-1 text-[#57534E] hover:text-[#171717] disabled:opacity-25"
+                                  aria-label="上移"
+                                >
+                                  <ChevronUp className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => moveExercise(index, 'down')}
+                                  disabled={index === exercises.length - 1}
+                                  className="p-1 text-[#57534E] hover:text-[#171717] disabled:opacity-25"
+                                  aria-label="下移"
+                                >
+                                  <ChevronDown className="w-3.5 h-3.5" />
+                                </button>
+                                {!inCustomLib && (
+                                  <button
+                                    type="button"
+                                    onClick={() => saveExerciseToLibrary(ex)}
+                                    className="px-1.5 py-0.5 border border-[#CFCBC0] rounded text-[10px] text-[#57534E] hover:text-[#171717]"
+                                    title="儲存名稱至自訂動作庫"
+                                  >
+                                    存庫
+                                  </button>
+                                )}
+                                {ex.type === 'strength' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const lastSet = ex.setsData?.[ex.setsData.length - 1];
+                                      const newSet: ExerciseSet = {
+                                        id: nid(),
+                                        reps: lastSet?.reps ?? 10,
+                                        weight: lastSet?.weight ?? 0,
+                                      };
+                                      updateExercise(ex.id, {
+                                        setsData: [...(ex.setsData || []), newSet],
+                                      });
+                                    }}
+                                    className="px-2 py-0.5 bg-[#ECEBE4] border border-[#CFCBC0] hover:border-[#171717] rounded text-[11px] font-semibold text-[#171717]"
+                                  >
+                                    +組
+                                  </button>
+                                )}
+                              </div>
+                            </div>
                           </div>
 
                           {/* Strength Set Rows */}
@@ -2069,6 +2197,73 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
                 alreadyInSessionNames={exercises.map((e) => e.name)}
                 getLastSummary={getLastSummaryForCatalog}
                 onCloseModal={() => setShowAtlasPickerModal(false)}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+      {/* SWAP / CONVERT EXISTING EXERCISE TO COMMERCIAL MACHINE OR FREE WEIGHT */}
+      {swappingExercise && (
+        <div className="fixed inset-0 z-[330] bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-[#F5F5F1] text-[#171717] border border-[#171717] sm:rounded-md w-full max-w-4xl h-[92dvh] flex flex-col overflow-hidden">
+            <div className="px-3.5 py-2.5 border-b border-[#171717] bg-[#FAF9F6] space-y-2 shrink-0">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-mono text-[10px] text-[#78716C]">SWAP / CONVERT EXERCISE</p>
+                  <h2 className="text-sm font-bold truncate">
+                    轉換動作：{swappingExercise.name || '未命名動作'}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSwappingExerciseId(null)}
+                  className="px-2.5 py-1 border border-[#CFCBC0] bg-[#F5F5F1] rounded text-xs font-medium shrink-0"
+                >
+                  取消
+                </button>
+              </div>
+
+              {/* Scope Toggle: This session only vs Migrate all past workouts & templates */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setSwapMigrateHistory(false)}
+                  className={`py-1.5 px-2.5 rounded border text-left transition-colors ${
+                    !swapMigrateHistory
+                      ? 'bg-[#171717] text-[#F5F5F1] border-[#171717] font-semibold'
+                      : 'bg-[#F5F5F1] text-[#57534E] border-[#CFCBC0]'
+                  }`}
+                >
+                  只換呢堂動作（保留目前已填組數）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSwapMigrateHistory(true)}
+                  className={`py-1.5 px-2.5 rounded border text-left transition-colors ${
+                    swapMigrateHistory
+                      ? 'bg-[#B91C1C] text-white border-[#B91C1C] font-semibold'
+                      : 'bg-[#F5F5F1] text-[#57534E] border-[#CFCBC0]'
+                  }`}
+                >
+                  連同舊紀錄＋範本統一轉名（{swapUsageStats.workoutsCount} 堂 ·{' '}
+                  {swapUsageStats.templatesCount} 範本）
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3">
+              <MuscleAtlas
+                mode="swap"
+                initialMuscle={inferAtlasMuscleFromName(
+                  swappingExercise.name,
+                  appSettings?.gymPrefs
+                )}
+                swapCurrentName={swappingExercise.name}
+                gymPrefs={appSettings?.gymPrefs}
+                onUpdateGymPrefs={handleUpdateGymPrefs}
+                onSwapSelect={handleConfirmSwapExercise}
+                getLastSummary={getLastSummaryForCatalog}
+                onCloseModal={() => setSwappingExerciseId(null)}
               />
             </div>
           </div>

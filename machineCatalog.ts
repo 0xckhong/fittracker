@@ -769,3 +769,79 @@ export function getSeatNoteForExercise(
   if (match && gymPrefs.seatNotes[match.workoutName]) return gymPrefs.seatNotes[match.workoutName];
   return '';
 }
+
+export function inferAtlasMuscleFromName(
+  rawName: string,
+  gymPrefs?: GymPreferences
+): AtlasMuscleId {
+  const s = (rawName || '').trim().toLowerCase();
+  if (!s) return 'upper-chest';
+
+  const all = getAllCatalogItems(gymPrefs);
+  const exact = all.find(
+    (m) => m.workoutName.toLowerCase() === s || m.name.toLowerCase() === s
+  );
+  if (exact) return exact.muscle;
+
+  if (s.includes('high row') || s.includes('pulldown') || s.includes('pull up') || s.includes('pull-up') || s.includes('chin up') || s.includes('chin-up') || s.includes('pullover') || s.includes('lat ')) {
+    return 'lats';
+  }
+  if (s.includes('back extension') || (s.includes('deadlift') && !s.includes('romanian') && !s.includes('rdl') && !s.includes('sumo')) || s.includes('good morning') || s.includes('lower back')) {
+    return 'lower-back';
+  }
+  if (s.includes('row') || s.includes('t-bar') || s.includes('rhomboid')) {
+    return 'mid-back';
+  }
+  if (s.includes('incline') && (s.includes('chest') || s.includes('press') || s.includes('fly') || s.includes('bench'))) {
+    return 'upper-chest';
+  }
+  if (s.includes('low-to-high') || s.includes('low to high') || s.includes('upper chest')) {
+    return 'upper-chest';
+  }
+  if (s.includes('chest') || s.includes('bench') || s.includes('pec') || s.includes('butterfly') || s.includes('push-up') || s.includes('push up')) {
+    return 'mid-chest';
+  }
+  if (s.includes('rear delt') || s.includes('face pull') || s.includes('reverse fly') || s.includes('reverse butterfly')) {
+    return 'rear-delt';
+  }
+  if (s.includes('lateral') || s.includes('side delt') || s.includes('multi flight') || s.includes('y-raise')) {
+    return 'side-delt';
+  }
+  if (s.includes('shrug') || s.includes('trap')) {
+    return 'traps';
+  }
+  if (s.includes('shoulder') || s.includes('overhead') || s.includes('ohp') || s.includes('arnold') || s.includes('front raise') || s.includes('deltoid press')) {
+    return 'front-delt';
+  }
+  if (s.includes('leg curl') || s.includes('rdl') || s.includes('romanian') || s.includes('hamstring') || s.includes('nordic')) {
+    return 'hamstrings';
+  }
+  if (s.includes('adduct')) {
+    return 'adductors';
+  }
+  if (s.includes('glute') || s.includes('hip thrust') || s.includes('booty') || s.includes('abduct') || s.includes('kickback') || s.includes('pull through') || s.includes('sumo')) {
+    return 'glutes';
+  }
+  if (s.includes('calf') || s.includes('calves')) {
+    return 'calves';
+  }
+  if (s.includes('squat') || s.includes('leg press') || s.includes('leg ext') || s.includes('lunge')) {
+    return 'quads';
+  }
+  if (s.includes('forearm') || s.includes('wrist') || s.includes('reverse curl') || s.includes('farmer') || s.includes('gripper')) {
+    return 'forearms';
+  }
+  if (s.includes('tricep') || s.includes('pushdown') || s.includes('skull') || s.includes('dip')) {
+    return 'triceps';
+  }
+  if (s.includes('bicep') || s.includes('preacher') || s.includes('scott') || s.includes('curl')) {
+    return 'biceps';
+  }
+  if (s.includes('rotary') || s.includes('torso') || s.includes('woodchop') || s.includes('oblique') || s.includes('twist')) {
+    return 'obliques';
+  }
+  if (s.includes('ab') || s.includes('crunch') || s.includes('plank') || s.includes('leg raise')) {
+    return 'abs';
+  }
+  return 'upper-chest';
+}

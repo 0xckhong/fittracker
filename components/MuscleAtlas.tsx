@@ -1,5 +1,5 @@
-import React, { useState, useMemo, useRef } from 'react';
-import { Camera, Image as ImageIcon, Loader2, Plus, Search, Trash2, X, Check, ExternalLink } from 'lucide-react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { Camera, Image as ImageIcon, Loader2, Plus, Search, Trash2, X, Check, ExternalLink, RefreshCw } from 'lucide-react';
 import {
   AtlasMuscleId,
   CustomGymMachine,
@@ -35,9 +35,13 @@ interface MuscleAtlasProps {
   onStartSessionWithItems?: (items: QueuedAtlasExercise[], suggestedTitle: string) => void;
   /** Called in 'modal' mode when user adds an exercise directly into an already-open session */
   onQuickAddDirect?: (entry: QueuedAtlasExercise) => void;
+  /** Called in 'swap' mode when user converts/replaces an existing exercise into a selected machine or Free Weight */
+  onSwapSelect?: (entry: QueuedAtlasExercise) => void;
+  swapCurrentName?: string;
+  initialMuscle?: AtlasMuscleId;
   alreadyInSessionNames?: string[];
   getLastSummary?: (workoutName: string) => string | null;
-  mode?: 'page' | 'modal';
+  mode?: 'page' | 'modal' | 'swap';
   onCloseModal?: () => void;
 }
 
@@ -62,13 +66,29 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
   onUpdateGymPrefs,
   onStartSessionWithItems,
   onQuickAddDirect,
+  onSwapSelect,
+  swapCurrentName,
+  initialMuscle,
   alreadyInSessionNames = [],
   getLastSummary,
   mode = 'page',
   onCloseModal,
 }) => {
-  const [selectedMuscle, setSelectedMuscle] = useState<AtlasMuscleId>('upper-chest');
-  const [viewSide, setViewSide] = useState<'front' | 'back' | 'both'>('front');
+  const [selectedMuscle, setSelectedMuscle] = useState<AtlasMuscleId>(
+    initialMuscle || 'upper-chest'
+  );
+  const [viewSide, setViewSide] = useState<'front' | 'back' | 'both'>(
+    initialMuscle ? ATLAS_MUSCLE_MAP[initialMuscle]?.side || 'front' : 'front'
+  );
+
+  useEffect(() => {
+    if (!initialMuscle) return;
+    setSelectedMuscle(initialMuscle);
+    const meta = ATLAS_MUSCLE_MAP[initialMuscle];
+    if (meta) {
+      setViewSide((prev) => (prev === 'both' ? 'both' : meta.side));
+    }
+  }, [initialMuscle]);
   const [hoverMuscle, setHoverMuscle] = useState<AtlasMuscleId | null>(null);
   const [loadFilter, setLoadFilter] = useState<'all' | 'plate' | 'pin' | 'cable' | 'free'>('all');
   const [brandFilter, setBrandFilter] = useState<string>('all');
@@ -204,6 +224,10 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
       item,
       seatNote: getSeatNote(item),
     };
+    if (mode === 'swap' && onSwapSelect) {
+      onSwapSelect(entry);
+      return;
+    }
     if (mode === 'modal' && onQuickAddDirect) {
       onQuickAddDirect(entry);
       return;
@@ -500,7 +524,7 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
               <Camera className="w-3.5 h-3.5" />
               <span>AI 影機認型號</span>
             </button>
-            {mode === 'modal' && onCloseModal && (
+            {(mode === 'modal' || mode === 'swap') && onCloseModal && (
               <button
                 type="button"
                 onClick={onCloseModal}
@@ -803,6 +827,10 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
                 const seatVal = getSeatNote(item);
                 const lastSummary = getLastSummary ? getLastSummary(item.workoutName) : null;
                 const isQueued = queuedIds.includes(item.id);
+                const isCurrentSwapTarget =
+                  mode === 'swap' &&
+                  Boolean(swapCurrentName) &&
+                  swapCurrentName!.trim().toLowerCase() === item.workoutName.toLowerCase();
                 const isAlreadyInModalSession = alreadyInSessionNames.some(
                   (n) => n.toLowerCase() === item.workoutName.toLowerCase()
                 );
@@ -926,7 +954,11 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
                           type="button"
                           onClick={() => handleToggleQueueOrAdd(item)}
                           className={`px-2.5 py-1 rounded text-xs font-semibold shrink-0 flex items-center gap-1 transition-colors ${
-                            mode === 'modal'
+                            mode === 'swap'
+                              ? isCurrentSwapTarget
+                                ? 'bg-[#EDF3EC] text-[#2E5A36] border border-[#B8D4BC]'
+                                : 'bg-[#B91C1C] text-white'
+                              : mode === 'modal'
                               ? isAlreadyInModalSession
                                 ? 'bg-[#EDF3EC] text-[#2E5A36] border border-[#B8D4BC]'
                                 : 'bg-[#171717] text-[#F5F5F1]'
@@ -935,7 +967,19 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
                               : 'bg-[#171717] text-[#F5F5F1]'
                           }`}
                         >
-                          {mode === 'modal' ? (
+                          {mode === 'swap' ? (
+                            isCurrentSwapTarget ? (
+                              <>
+                                <Check className="w-3 h-3" />
+                                <span>目前動作</span>
+                              </>
+                            ) : (
+                              <>
+                                <RefreshCw className="w-3 h-3" />
+                                <span>換成此項</span>
+                              </>
+                            )
+                          ) : mode === 'modal' ? (
                             isAlreadyInModalSession ? (
                               <>
                                 <Check className="w-3 h-3" />
