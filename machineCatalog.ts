@@ -845,3 +845,157 @@ export function inferAtlasMuscleFromName(
   }
   return 'upper-chest';
 }
+
+export interface MachineVisualMeta {
+  archetype: string;
+  imageUrl: string;
+  visualCue: string;
+  googlePhotoUrl: string;
+}
+
+export function getMachineVisualMeta(item: GymCatalogItem): MachineVisualMeta {
+  const s = `${item.name} ${item.series} ${item.zh}`.toLowerCase();
+  const isUniversal =
+    item.brand === 'Free Weight' || item.brand === 'Bodyweight' || item.brand === 'Cable';
+  const googleQuery = isUniversal
+    ? `${item.name} gym exercise`
+    : `${item.brand} ${item.code !== 'CUSTOM' && item.code !== 'AI' ? item.code : ''} ${item.name} gym machine`.replace(/\s+/g, ' ').trim();
+  const googlePhotoUrl = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(googleQuery)}`;
+
+  const pick = (archetype: string, visualCue: string): MachineVisualMeta => ({
+    archetype,
+    imageUrl: `./machines/${archetype}.jpg`,
+    visualCue,
+    googlePhotoUrl,
+  });
+
+  // 1. Cable / Pulley Systems
+  if (item.load === 'cable') {
+    return pick('cable-crossover', '雙柱或單柱可調高低滑輪龍門架，配搭 D 把、直桿、繩索或腳踝扣。');
+  }
+
+  // 2. Bodyweight Stations
+  if (item.load === 'bodyweight') {
+    if (s.includes('copenhagen') || s.includes('nordic')) {
+      return pick('back-extension', '利用長凳或軟墊固定下肢進行自重離心/等長核心及後鏈訓練。');
+    }
+    return pick('power-tower', '引體上升／雙槓臂屈伸／懸垂舉腿綜合直立鐵架（Power Tower）。');
+  }
+
+  // 3. Free Weights (Barbell / Dumbbell / Roman Chair)
+  if (item.load === 'free') {
+    if (s.includes('back extension') || s.includes('45°') || s.includes('45 ')) {
+      return pick('back-extension', '45° 羅馬椅背伸展台：雙腳小腿扣實滾輪墊，骨盆貼緊前斜墊屈伸。');
+    }
+    if (
+      s.includes('dumbbell') ||
+      s.includes('arnold') ||
+      s.includes('goblet') ||
+      s.includes('lunge') ||
+      s.includes('split squat') ||
+      s.includes('wrist') ||
+      s.includes('farmer')
+    ) {
+      return pick('dumbbell-bench', '自由重量啞鈴區：配搭可調角度重訓長凳或站姿雙手啞鈴操作。');
+    }
+    return pick('barbell-rack', '自由重量奧林匹克槓鈴／Power Rack 深蹲臥推架（或 EZ 曲桿）。');
+  }
+
+  // 4. Smith Machine variations
+  if (s.includes('smith')) {
+    return pick('barbell-rack', '固定垂直／微斜導軌史密夫架（Smith Machine），安全扣轉腕即鎖。');
+  }
+
+  // 5. Commercial Plate-Loaded & Pin-Loaded Machines by Anatomy & Kinematics
+  if (s.includes('multi flight') || (item.muscle === 'side-delt' && s.includes('standing'))) {
+    return pick('standing-lateral', '企身無座椅設計：前胸貼直立軟墊，雙側低位掛片擺臂向外上方揚起。');
+  }
+  if (item.muscle === 'side-delt') {
+    return pick('seated-lateral', '坐姿側平舉機：後置插銷配重塔，雙臂外側手肘頂住軟墊向外上方抬起。');
+  }
+  if (item.muscle === 'rear-delt' || s.includes('pec fly') || s.includes('pec deck') || s.includes('butterfly') || s.includes('pectoral')) {
+    return pick('pec-deck', '坐姿蝴蝶夾胸／反向飛鳥機：上方雙凸輪轉盤，雙臂可調前後起始格數開合。');
+  }
+  if (item.muscle === 'upper-chest') {
+    return pick('incline-press', '上斜推胸機：30°–40° 斜靠背配高位轉軸獨立推臂，向斜上方聚攏推出。');
+  }
+  if (item.muscle === 'mid-chest') {
+    if (item.load === 'plate') {
+      return pick('incline-press', '掛片獨立臂推胸機：左右分開掛奧林匹克鐵片，雙臂呈聚攏弧線推出。');
+    }
+    return pick('seated-chest-press', '坐姿插銷聚攏推胸機：側置配重鐵片塔，胸口高度雙握把向前推出。');
+  }
+  if (item.muscle === 'front-delt') {
+    return pick('shoulder-press', '坐姿過頭推肩機：微傾靠背支撐上背，雙側對握／正握把手向頭頂推舉。');
+  }
+  if (item.muscle === 'traps') {
+    return pick('standing-lateral', '站姿掛片聳肩機：人企中間握兩側低位平行把手，帶動雙肩垂直向上聳起。');
+  }
+  if (item.muscle === 'lats') {
+    if (s.includes('assisted')) {
+      return pick('power-tower', '插銷配重輔助引體／雙槓機：跪墊提供向上托力抵消部分體重。');
+    }
+    return pick('lat-pulldown', '高位背闊下拉／High Row 機：配壓大腿鎖墊，頭頂獨立拉臂由上向下拉入。');
+  }
+  if (item.muscle === 'mid-back') {
+    if (s.includes('t-bar') || s.includes('dorian')) {
+      return pick('tbar-row', '45° 俯臥胸托 T-Bar 划船機：雙腳踩防滑踏板、胸貼斜墊，拉起前方掛片桿。');
+    }
+    return pick('chest-row', '坐姿胸托划船機（Row / DY Row）：前傾胸墊固定軀幹，雙手將前方掛片／插銷臂拉向腰際。');
+  }
+  if (item.muscle === 'lower-back') {
+    return pick('back-extension', '45° 背伸展台／坐姿下背伸展機：固定下肢與骨盆，針對豎脊肌與後鏈伸展。');
+  }
+  if (item.muscle === 'biceps' || item.muscle === 'forearms') {
+    return pick('preacher-curl', '坐姿牧師凳二頭彎舉機：45° 斜墊托實上臂防借力，肘關節對準轉軸向上彎舉。');
+  }
+  if (item.muscle === 'triceps') {
+    return pick('seated-dip', '坐姿三頭下壓／雙槓機：配大腿壓墊防止身體浮起，雙手握側把向下壓直手肘。');
+  }
+  if (item.muscle === 'abs' || item.muscle === 'obliques') {
+    return pick('ab-crunch', '坐姿插銷捲腹／旋轉軀幹機：雙腳勾實滾輪、手握上方胸肩軟墊向前下捲腹收縮。');
+  }
+  if (item.muscle === 'quads') {
+    if (s.includes('pendulum') || s.includes('v-squat') || s.includes('belt')) {
+      return pick('pendulum-squat', '鐘擺深蹲／弧線深蹲機：大斜腳踏板配後方高轉軸搖臂肩墊，呈圓弧極深蹲軌跡。');
+    }
+    if (s.includes('hack')) {
+      return pick('hack-squat', '45° 線性導軌哈克深蹲機：雙肩頂實滑車厚墊、背貼斜板，雙腳踩下方大斜板推起。');
+    }
+    if (s.includes('extension')) {
+      return pick('leg-extension', '坐姿插銷腿屈伸機：膝蓋對準側邊轉軸，小腿前側滾輪向上踢直孤立股四頭肌。');
+    }
+    return pick('leg-press-45', '45° 斜蹬腿機（Leg Press）：人坐低位斜椅，雙腳向斜上方導軌大踏板推出。');
+  }
+  if (item.muscle === 'adductors') {
+    return pick('hip-abductor', '坐姿插銷大腿內收夾腿機：雙膝內側貼住旋轉厚墊，向中間夾攏收縮內收肌。');
+  }
+  if (item.muscle === 'glutes') {
+    if (s.includes('abduct')) {
+      return pick('hip-abductor', '坐姿／企身臀中肌外展機：雙膝外側頂住旋轉軟墊，向兩側推開刺激上臀線條。');
+    }
+    return pick('hip-thrust', '專利臀推／後踢美臀機（Booty / Glute Builder）：上背靠滾墊、腳踩前斜台，骨盆滾墊向上頂髖。');
+  }
+  if (item.muscle === 'hamstrings') {
+    return pick('leg-curl', '坐姿／俯臥腿彎舉機：大腿上方壓墊鎖實防浮起，腳踝滾輪向凳底彎入收縮膕繩肌。');
+  }
+  if (item.muscle === 'calves') {
+    if (s.includes('leg press')) {
+      return pick('leg-press-45', '利用 45° 蹬腿機踏板下緣：前腳掌踩邊、膝蓋微彎固定，做大重量腳踝提踵。');
+    }
+    return pick('calf-raise', '坐姿／站姿小腿提踵機：前腳掌踩防滑橫樑、膝上軟墊加壓，腳跟大幅度上下提踵。');
+  }
+
+  return pick('seated-chest-press', '商用重訓器械：請對照機身銘牌及紅色發力軌跡調整座椅高度。');
+}
+
+export function findCatalogItemByExerciseName(
+  rawName: string,
+  gymPrefs?: GymPreferences
+): GymCatalogItem | undefined {
+  const s = (rawName || '').trim().toLowerCase();
+  if (!s) return undefined;
+  return getAllCatalogItems(gymPrefs).find(
+    (m) => m.workoutName.toLowerCase() === s || m.name.toLowerCase() === s
+  );
+}

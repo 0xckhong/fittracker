@@ -12,6 +12,7 @@ import {
   GymCatalogItem,
   getAllCatalogItems,
   getAllGymBranches,
+  getMachineVisualMeta,
   isMachineStarredInBranch,
   toggleMachineStarForBranch,
 } from '../machineCatalog';
@@ -21,7 +22,41 @@ import {
   readAiApiKey,
   IdentifiedGymMachine,
 } from '../services/aiNutrition';
+import { storage } from '../services/storage';
 import { preparePhotoUpload } from './NutritionTracker';
+
+export const LOCAL_MACHINE_PHOTOS_KEY = 'fitness_machine_photos';
+
+async function downscaleCoverDataUrl(dataUrl: string, maxEdge = 380): Promise<string> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width || maxEdge;
+        const h = img.naturalHeight || img.height || maxEdge;
+        const scale = Math.min(1, maxEdge / Math.max(w, h));
+        const tw = Math.max(1, Math.round(w * scale));
+        const th = Math.max(1, Math.round(h * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = tw;
+        canvas.height = th;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.fillStyle = '#FAF9F6';
+        ctx.fillRect(0, 0, tw, th);
+        ctx.drawImage(img, 0, 0, tw, th);
+        resolve(canvas.toDataURL('image/jpeg', 0.74));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
 
 export interface QueuedAtlasExercise {
   item: GymCatalogItem;
@@ -108,6 +143,56 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
   const [aiDraft, setAiDraft] = useState<IdentifiedGymMachine | null>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const libraryInputRef = useRef<HTMLInputElement>(null);
+
+  // Local Machine Cover Photos (stored strictly in local IndexedDB, excluded from <1 MB cloud backups) & Zoom Preview Modal
+  const [localPhotos, setLocalPhotos] = useState<Record<string, string>>({});
+  const [previewItem, setPreviewItem] = useState<GymCatalogItem | null>(null);
+  const [coverPhotoError, setCoverPhotoError] = useState<string | null>(null);
+  const [isCoverBusy, setIsCoverBusy] = useState(false);
+  const coverPhotoInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let alive = true;
+    storage.get<Record<string, string>>(LOCAL_MACHINE_PHOTOS_KEY, {}).then((saved) => {
+      if (alive && saved && typeof saved === 'object') {
+        setLocalPhotos(saved);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const handleCoverPhotoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !previewItem) return;
+    setIsCoverBusy(true);
+    setCoverPhotoError(null);
+    try {
+      const prepared = await preparePhotoUpload(file);
+      if (!prepared.startsWith('data:image/')) {
+        setCoverPhotoError('相片格式未能讀取，請揀選普通相片或用相機近拍再試。');
+        return;
+      }
+      const thumb = await downscaleCoverDataUrl(prepared, 380);
+      const targetId = previewItem.id;
+      const nextMap = { ...localPhotos, [targetId]: thumb };
+      setLocalPhotos(nextMap);
+      await storage.set(LOCAL_MACHINE_PHOTOS_KEY, nextMap);
+    } catch (err: any) {
+      setCoverPhotoError(String(err?.message || '儲存封面相失敗'));
+    } finally {
+      setIsCoverBusy(false);
+    }
+  };
+
+  const handleResetCoverPhoto = async (machineId: string) => {
+    const nextMap = { ...localPhotos };
+    delete nextMap[machineId];
+    setLocalPhotos(nextMap);
+    await storage.set(LOCAL_MACHINE_PHOTOS_KEY, nextMap);
+  };
 
   const activeGymId = gymPrefs?.activeGymId || 'efx-lohas';
   const onlyStarred = Boolean(gymPrefs?.onlyStarred);
@@ -420,6 +505,13 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
         accept="image/*,.heic,.heif"
         className="hidden"
         onChange={handleAiPhotoFile}
+      />
+      <input
+        ref={coverPhotoInputRef}
+        type="file"
+        accept="image/*,.heic,.heif"
+        className="hidden"
+        onChange={handleCoverPhotoFile}
       />
 
       {/* Sticky Queue Bar when exercises are queued in 'page' mode */}
@@ -834,77 +926,110 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
                 const isAlreadyInModalSession = alreadyInSessionNames.some(
                   (n) => n.toLowerCase() === item.workoutName.toLowerCase()
                 );
+                const visual = getMachineVisualMeta(item);
+                const customPhoto = localPhotos[item.id];
 
                 return (
                   <div
                     key={item.id}
                     className="border border-[#CFCBC0] bg-[#FAF9F6] rounded p-2.5 space-y-2"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono text-[11px] font-bold text-[#171717]">
-                            {item.brand}
-                          </span>
-                          <span className="font-mono text-[10px] text-[#78716C]">
-                            {item.series} · {item.code}
-                          </span>
-                          <span
-                            style={{ background: badge.bg, color: badge.fg }}
-                            className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-sm"
-                          >
-                            {badge.text}
-                          </span>
-                          {item.unilateral && (
-                            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-sm bg-[#ECEBE4] text-[#57534E]">
-                              單邊獨立臂
+                    <div className="flex items-start gap-2.5">
+                      {/* Left Clickable Machine / Free-Weight Visual Thumbnail */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCoverPhotoError(null);
+                          setPreviewItem(item);
+                        }}
+                        className="w-[74px] h-[74px] sm:w-[82px] sm:h-[82px] shrink-0 rounded border border-[#DCD8CE] hover:border-[#171717] bg-[#FAF9F6] relative overflow-hidden group transition-colors"
+                        title="點擊放大器械圖及查看認機特徵"
+                      >
+                        <img
+                          src={customPhoto || visual.imageUrl}
+                          alt={item.name}
+                          loading="lazy"
+                          className={
+                            customPhoto
+                              ? 'w-full h-full object-cover block'
+                              : 'w-full h-full object-contain p-1 block'
+                          }
+                          style={customPhoto ? undefined : { mixBlendMode: 'multiply' }}
+                        />
+                        <span className="absolute bottom-0 right-0 px-1 py-0.5 font-mono text-[9px] leading-none bg-[#171717]/75 text-[#FAF9F6]">
+                          {customPhoto ? '實拍' : '放大'}
+                        </span>
+                      </button>
+
+                      <div className="flex-1 min-w-0 flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-[11px] font-bold text-[#171717]">
+                              {item.brand}
                             </span>
-                          )}
+                            <span className="font-mono text-[10px] text-[#78716C]">
+                              {item.series} · {item.code}
+                            </span>
+                            <span
+                              style={{ background: badge.bg, color: badge.fg }}
+                              className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-sm"
+                            >
+                              {badge.text}
+                            </span>
+                            {item.unilateral && (
+                              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-sm bg-[#ECEBE4] text-[#57534E]">
+                                單邊獨立臂
+                              </span>
+                            )}
+                          </div>
+
+                          <p className="text-[13px] font-bold text-[#171717] mt-1 leading-snug">
+                            {item.name}
+                          </p>
+                          <p className="text-xs text-[#57534E]">
+                            {item.zh}
+                            {searchQuery.trim() && (
+                              <span className="font-mono text-[11px] text-[#78716C]">
+                                {' '}
+                                · {ATLAS_MUSCLE_MAP[item.muscle]?.label}
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-[11px] text-[#78716C] line-clamp-1 mt-0.5">
+                            {visual.visualCue}
+                          </p>
                         </div>
 
-                        <p className="text-[13px] font-bold text-[#171717] mt-1 leading-snug">
-                          {item.name}
-                        </p>
-                        <p className="text-xs text-[#57534E]">
-                          {item.zh}
-                          {searchQuery.trim() && (
-                            <span className="font-mono text-[11px] text-[#78716C]">
-                              {' '}
-                              · {ATLAS_MUSCLE_MAP[item.muscle]?.label}
-                            </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {item.isCustom && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCustomMachine(item.id)}
+                              className="p-1 text-[#78716C] hover:text-[#9F2F2D]"
+                              title="刪除此自訂機型"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           )}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-1 shrink-0">
-                        {item.isCustom && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCustomMachine(item.id)}
-                            className="p-1 text-[#78716C] hover:text-[#9F2F2D]"
-                            title="刪除此自訂機型"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {!isUniversal && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onUpdateGymPrefs((prev) =>
-                                toggleMachineStarForBranch(prev, activeGymId, item)
-                              )
-                            }
-                            className={`px-2 py-1 rounded text-[11px] border transition-colors ${
-                              starred
-                                ? 'bg-[#171717] text-[#F5F5F1] border-[#171717] font-semibold'
-                                : 'bg-[#F5F5F1] text-[#78716C] border-[#CFCBC0]'
-                            }`}
-                            title="標記此分店實際有呢部機"
-                          >
-                            {starred ? `★ ${shortBranchTag}有` : '☆ 標記有'}
-                          </button>
-                        )}
+                          {!isUniversal && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateGymPrefs((prev) =>
+                                  toggleMachineStarForBranch(prev, activeGymId, item)
+                                )
+                              }
+                              className={`px-2 py-1 rounded text-[11px] border transition-colors ${
+                                starred
+                                  ? 'bg-[#171717] text-[#F5F5F1] border-[#171717] font-semibold'
+                                  : 'bg-[#F5F5F1] text-[#78716C] border-[#CFCBC0]'
+                              }`}
+                              title="標記此分店實際有呢部機"
+                            >
+                              {starred ? `★ ${shortBranchTag}有` : '☆ 標記有'}
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -941,6 +1066,16 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
                         <span className="font-mono text-[11px] text-[#57534E] truncate">
                           {lastSummary ? `上次 ${lastSummary}` : '未有紀錄'}
                         </span>
+                        <a
+                          href={visual.googlePhotoUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[11px] text-[#57534E] hover:text-[#171717] underline flex items-center gap-0.5 shrink-0"
+                          title="喺 Google 圖片查看此型號官方實機相"
+                        >
+                          <span>實機相</span>
+                          <ExternalLink className="w-2.5 h-2.5" />
+                        </a>
                         <a
                           href={item.videoUrl}
                           target="_blank"
@@ -1207,6 +1342,188 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
           </div>
         </div>
       )}
+
+      {/* Zoom / Machine Visual Inspection & Local Cover Photo Modal */}
+      {previewItem && (() => {
+        const pVisual = getMachineVisualMeta(previewItem);
+        const pCustomPhoto = localPhotos[previewItem.id];
+        const pBadge = LOAD_BADGE_STYLE[previewItem.load] || LOAD_BADGE_STYLE.pin;
+        const pQueued = queuedIds.includes(previewItem.id);
+        const pIsCurrentSwap =
+          mode === 'swap' &&
+          Boolean(swapCurrentName) &&
+          swapCurrentName!.trim().toLowerCase() === previewItem.workoutName.toLowerCase();
+        const pInModal = alreadyInSessionNames.some(
+          (n) => n.toLowerCase() === previewItem.workoutName.toLowerCase()
+        );
+
+        return (
+          <div
+            className="fixed inset-0 z-[360] bg-[#171717]/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setPreviewItem(null)}
+          >
+            <div
+              className="w-full sm:max-w-md max-h-[90dvh] bg-[#F5F5F1] border border-[#171717] sm:rounded-md flex flex-col overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-3.5 py-2.5 border-b border-[#171717] bg-[#FAF9F6] flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-[11px] font-bold text-[#171717]">
+                      {previewItem.brand}
+                    </span>
+                    <span className="font-mono text-[10px] text-[#78716C]">
+                      {previewItem.series} · {previewItem.code}
+                    </span>
+                    <span
+                      style={{ background: pBadge.bg, color: pBadge.fg }}
+                      className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded-sm"
+                    >
+                      {pBadge.text}
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-bold text-[#171717] truncate mt-0.5">
+                    {previewItem.name}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewItem(null)}
+                  className="p-1 text-[#57534E] hover:text-[#171717] shrink-0"
+                  aria-label="關閉預覽"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-3.5 space-y-3 overflow-y-auto text-xs">
+                {/* Large Artwork / Real Photo Frame */}
+                <div className="w-full max-w-[268px] mx-auto aspect-square rounded border border-[#DCD8CE] bg-[#FAF9F6] overflow-hidden flex items-center justify-center relative">
+                  <img
+                    src={pCustomPhoto || pVisual.imageUrl}
+                    alt={previewItem.name}
+                    className={
+                      pCustomPhoto
+                        ? 'w-full h-full object-cover block'
+                        : 'w-full h-full object-contain p-2 block'
+                    }
+                    style={pCustomPhoto ? undefined : { mixBlendMode: 'multiply' }}
+                  />
+                  <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 font-mono text-[10px] bg-[#171717]/80 text-[#FAF9F6] rounded-sm">
+                    {pCustomPhoto ? '本機實拍封面' : '結構及發力方向圖'}
+                  </span>
+                </div>
+
+                {/* Title & Recognition Cue */}
+                <div className="p-2.5 border border-[#DCDAD2] bg-[#FAF9F6] rounded space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[#171717] text-[13px]">{previewItem.zh}</span>
+                    <span className="font-mono text-[10px] text-[#B91C1C] font-semibold">
+                      {ATLAS_MUSCLE_MAP[previewItem.muscle]?.label}
+                    </span>
+                  </div>
+                  <p className="text-[#57534E] leading-relaxed">
+                    <span className="font-semibold text-[#171717]">認機特徵：</span>
+                    {pVisual.visualCue}
+                  </p>
+                </div>
+
+                {/* Official Google Photos & YouTube Demo */}
+                <div className="grid grid-cols-2 gap-2">
+                  <a
+                    href={pVisual.googlePhotoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="py-2 px-2.5 border border-[#171717] bg-[#FAF9F6] hover:bg-[#ECEBE4] text-[#171717] rounded font-semibold flex items-center justify-center gap-1"
+                  >
+                    <span>Google 官方真機相</span>
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                  </a>
+                  <a
+                    href={previewItem.videoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="py-2 px-2.5 border border-[#CFCBC0] bg-[#FAF9F6] hover:bg-[#ECEBE4] text-[#171717] rounded font-semibold flex items-center justify-center gap-1"
+                  >
+                    <span>YouTube 動作示範</span>
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                  </a>
+                </div>
+
+                {/* Custom Local Gym Photo Cover Controls */}
+                <div className="p-2.5 border border-[#DCDAD2] bg-[#FAF9F6] rounded space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isCoverBusy}
+                      onClick={() => coverPhotoInputRef.current?.click()}
+                      className="flex-1 py-1.5 px-2.5 bg-[#ECEBE4] border border-[#CFCBC0] hover:border-[#171717] text-[#171717] rounded font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40"
+                    >
+                      <Camera className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {isCoverBusy
+                          ? '壓縮儲存中...'
+                          : pCustomPhoto
+                          ? '更換本機實拍封面'
+                          : '影低／上載 Gym 房實機相做封面'}
+                      </span>
+                    </button>
+                    {pCustomPhoto && (
+                      <button
+                        type="button"
+                        onClick={() => handleResetCoverPhoto(previewItem.id)}
+                        className="py-1.5 px-2.5 border border-[#E6B8B7] bg-[#FDEBEC] text-[#9F2F2D] rounded font-medium shrink-0"
+                      >
+                        還原素描圖
+                      </button>
+                    )}
+                  </div>
+                  {coverPhotoError && (
+                    <p className="text-[11px] text-[#9F2F2D] font-medium">{coverPhotoError}</p>
+                  )}
+                  <p className="text-[10px] text-[#78716C] leading-snug">
+                    實拍封面只儲存在此裝置本機資料庫，唔會寫入雲端 JSON 備份（確保備份保持 &lt;1 MB 極速同步）。
+                  </p>
+                </div>
+
+                {/* Primary Select / Swap / Add Action */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleToggleQueueOrAdd(previewItem);
+                    if (mode === 'modal' || mode === 'swap') {
+                      setPreviewItem(null);
+                    }
+                  }}
+                  className={`w-full py-2 rounded font-semibold text-xs flex items-center justify-center gap-1.5 ${
+                    mode === 'swap'
+                      ? pIsCurrentSwap
+                        ? 'bg-[#EDF3EC] text-[#2E5A36] border border-[#B8D4BC]'
+                        : 'bg-[#B91C1C] text-white'
+                      : mode === 'modal'
+                      ? 'bg-[#171717] text-[#F5F5F1]'
+                      : pQueued
+                      ? 'bg-[#B91C1C] text-white'
+                      : 'bg-[#171717] text-[#F5F5F1]'
+                  }`}
+                >
+                  {mode === 'swap'
+                    ? pIsCurrentSwap
+                      ? '目前已係此動作'
+                      : '換成此器材 / 動作'
+                    : mode === 'modal'
+                    ? pInModal
+                      ? '再加一組入課表'
+                      : '+ 加入目前課表'
+                    : pQueued
+                    ? '已揀選（點擊取消）'
+                    : '+ 揀選此動作'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

@@ -10,6 +10,7 @@ import {
   ChevronRight,
   ChevronLeft,
   RefreshCw,
+  ExternalLink,
 } from 'lucide-react';
 import {
   WorkoutSession,
@@ -25,11 +26,15 @@ import {
 import { EXERCISE_DATABASE, DatabaseExercise } from '../exerciseDatabase';
 import {
   ATLAS_MUSCLE_MAP,
+  GymCatalogItem,
+  findCatalogItemByExerciseName,
   getAllCatalogItems,
+  getMachineVisualMeta,
   getSeatNoteForExercise,
   inferAtlasMuscleFromName,
 } from '../machineCatalog';
-import { MuscleAtlas, QueuedAtlasExercise } from './MuscleAtlas';
+import { storage } from '../services/storage';
+import { LOCAL_MACHINE_PHOTOS_KEY, MuscleAtlas, QueuedAtlasExercise } from './MuscleAtlas';
 
 interface WorkoutTrackerProps {
   workouts: WorkoutSession[];
@@ -78,6 +83,20 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
   const [swappingExerciseId, setSwappingExerciseId] = useState<string | null>(null);
   const [swapMigrateHistory, setSwapMigrateHistory] = useState<boolean>(false);
   const [trainPane, setTrainPane] = useState<'day' | 'atlas' | 'week'>('day');
+  const [previewCatalogItem, setPreviewCatalogItem] = useState<GymCatalogItem | null>(null);
+  const [localMachinePhotos, setLocalMachinePhotos] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let alive = true;
+    storage.get<Record<string, string>>(LOCAL_MACHINE_PHOTOS_KEY, {}).then((saved) => {
+      if (alive && saved && typeof saved === 'object') {
+        setLocalMachinePhotos(saved);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [showAddModal, showAtlasPickerModal, swappingExerciseId, trainPane]);
   const [sessionName, setSessionName] = useState('');
   const [sessionDate, setSessionDate] = useState(selectedDate);
   const [editingWorkoutId, setEditingWorkoutId] = useState<string | null>(null);
@@ -1065,32 +1084,71 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
 
                 {/* Exercise Rows */}
                 <div className="divide-y divide-[#DCDAD2]">
-                  {session.exercises.map((ex, idx) => (
-                    <button
-                      type="button"
-                      key={ex.id}
-                      onClick={() => openSession(session)}
-                      className="w-full px-3 py-2 text-left hover:bg-[#ECEBE4]/60 transition-colors flex items-start justify-between gap-3"
-                    >
-                      <div className="flex items-start gap-2 min-w-0 flex-1">
-                        <span className="font-mono text-xs text-[#78716C] pt-0.5 shrink-0">
-                          {String(idx + 1).padStart(2, '0')}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[13px] font-semibold text-[#171717] leading-snug">
-                            {displayName(ex.name)}
-                          </p>
-                          <p className="font-mono text-[11px] text-[#57534E] mt-0.5">
-                            {formatExerciseCompactSummary(ex)}
-                          </p>
-                          {ex.remark && (
-                            <p className="text-[11px] text-[#78716C] mt-0.5">備註：{ex.remark}</p>
+                  {session.exercises.map((ex, idx) => {
+                    const shownName = displayName(ex.name);
+                    const matchedCat =
+                      ex.type === 'strength'
+                        ? findCatalogItemByExerciseName(shownName, appSettings?.gymPrefs) ||
+                          findCatalogItemByExerciseName(ex.name, appSettings?.gymPrefs)
+                        : undefined;
+                    const matchedVis = matchedCat ? getMachineVisualMeta(matchedCat) : undefined;
+                    const customPhoto = matchedCat ? localMachinePhotos[matchedCat.id] : undefined;
+
+                    return (
+                      <div
+                        key={ex.id}
+                        className="w-full px-3 py-2 hover:bg-[#ECEBE4]/60 transition-colors flex items-start justify-between gap-2.5"
+                      >
+                        <div className="flex items-start gap-2 min-w-0 flex-1">
+                          <span className="font-mono text-xs text-[#78716C] pt-0.5 shrink-0">
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          {matchedCat && matchedVis && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewCatalogItem(matchedCat)}
+                              className="w-9 h-9 shrink-0 rounded border border-[#DCD8CE] hover:border-[#171717] bg-[#FAF9F6] overflow-hidden"
+                              title="點擊查看器械外觀圖及認機特徵"
+                            >
+                              <img
+                                src={customPhoto || matchedVis.imageUrl}
+                                alt={matchedCat.name}
+                                loading="lazy"
+                                className={
+                                  customPhoto
+                                    ? 'w-full h-full object-cover block'
+                                    : 'w-full h-full object-contain p-0.5 block'
+                                }
+                                style={customPhoto ? undefined : { mixBlendMode: 'multiply' }}
+                              />
+                            </button>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => openSession(session)}
+                            className="min-w-0 flex-1 text-left"
+                          >
+                            <p className="text-[13px] font-semibold text-[#171717] leading-snug">
+                              {shownName}
+                            </p>
+                            <p className="font-mono text-[11px] text-[#57534E] mt-0.5">
+                              {formatExerciseCompactSummary(ex)}
+                            </p>
+                            {ex.remark && (
+                              <p className="text-[11px] text-[#78716C] mt-0.5">備註：{ex.remark}</p>
+                            )}
+                          </button>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => openSession(session)}
+                          className="font-mono text-[11px] text-[#57534E] hover:text-[#171717] shrink-0 pt-0.5"
+                        >
+                          編輯
+                        </button>
                       </div>
-                      <span className="font-mono text-[11px] text-[#57534E] shrink-0 pt-0.5">編輯</span>
-                    </button>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             );
@@ -1503,6 +1561,14 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
                       const inCustomLib = customExercises.some(
                         (c) => c.name.toLowerCase() === ex.name.trim().toLowerCase()
                       );
+                      const matchedCat =
+                        ex.type === 'strength'
+                          ? findCatalogItemByExerciseName(ex.name, appSettings?.gymPrefs)
+                          : undefined;
+                      const matchedVis = matchedCat ? getMachineVisualMeta(matchedCat) : undefined;
+                      const customPhoto = matchedCat
+                        ? localMachinePhotos[matchedCat.id]
+                        : undefined;
 
                       return (
                         <div
@@ -1515,6 +1581,26 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
                               <span className="font-mono text-xs font-bold text-[#78716C] shrink-0">
                                 {String(index + 1).padStart(2, '0')}
                               </span>
+                              {matchedCat && matchedVis && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewCatalogItem(matchedCat)}
+                                  className="w-9 h-9 shrink-0 rounded border border-[#DCD8CE] hover:border-[#171717] bg-[#FAF9F6] overflow-hidden"
+                                  title="點擊放大查看器械外觀圖"
+                                >
+                                  <img
+                                    src={customPhoto || matchedVis.imageUrl}
+                                    alt={matchedCat.name}
+                                    loading="lazy"
+                                    className={
+                                      customPhoto
+                                        ? 'w-full h-full object-cover block'
+                                        : 'w-full h-full object-contain p-0.5 block'
+                                    }
+                                    style={customPhoto ? undefined : { mixBlendMode: 'multiply' }}
+                                  />
+                                </button>
+                              )}
                               <input
                                 type="text"
                                 inputMode="text"
@@ -2269,6 +2355,86 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
           </div>
         </div>
       )}
+
+      {/* QUICK MACHINE VISUAL PREVIEW MODAL FROM WORKOUT CARDS / SESSION EDITOR */}
+      {previewCatalogItem && (() => {
+        const pVis = getMachineVisualMeta(previewCatalogItem);
+        const pCustomPhoto = localMachinePhotos[previewCatalogItem.id];
+        return (
+          <div
+            className="fixed inset-0 z-[360] bg-[#171717]/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setPreviewCatalogItem(null)}
+          >
+            <div
+              className="w-full sm:max-w-sm max-h-[88dvh] bg-[#F5F5F1] border border-[#171717] sm:rounded-md flex flex-col overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-3.5 py-2.5 border-b border-[#171717] bg-[#FAF9F6] flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-mono text-[10px] text-[#78716C]">
+                    {previewCatalogItem.brand} · {previewCatalogItem.series} · {previewCatalogItem.code}
+                  </p>
+                  <h3 className="text-sm font-bold text-[#171717] truncate">
+                    {previewCatalogItem.name}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewCatalogItem(null)}
+                  className="p-1 text-[#57534E] hover:text-[#171717] shrink-0"
+                  aria-label="關閉器械圖"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-3.5 space-y-3 overflow-y-auto text-xs">
+                <div className="w-full max-w-[250px] mx-auto aspect-square rounded border border-[#DCD8CE] bg-[#FAF9F6] overflow-hidden flex items-center justify-center">
+                  <img
+                    src={pCustomPhoto || pVis.imageUrl}
+                    alt={previewCatalogItem.name}
+                    className={
+                      pCustomPhoto
+                        ? 'w-full h-full object-cover block'
+                        : 'w-full h-full object-contain p-2 block'
+                    }
+                    style={pCustomPhoto ? undefined : { mixBlendMode: 'multiply' }}
+                  />
+                </div>
+
+                <div className="p-2.5 border border-[#DCDAD2] bg-[#FAF9F6] rounded space-y-1">
+                  <p className="font-bold text-[#171717] text-[13px]">{previewCatalogItem.zh}</p>
+                  <p className="text-[#57534E] leading-relaxed">
+                    <span className="font-semibold text-[#171717]">認機特徵：</span>
+                    {pVis.visualCue}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <a
+                    href={pVis.googlePhotoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="py-2 px-2.5 border border-[#171717] bg-[#FAF9F6] hover:bg-[#ECEBE4] text-[#171717] rounded font-semibold flex items-center justify-center gap-1"
+                  >
+                    <span>Google 官方真機相</span>
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                  </a>
+                  <a
+                    href={previewCatalogItem.videoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="py-2 px-2.5 border border-[#CFCBC0] bg-[#FAF9F6] hover:bg-[#ECEBE4] text-[#171717] rounded font-semibold flex items-center justify-center gap-1"
+                  >
+                    <span>YouTube 動作示範</span>
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };
