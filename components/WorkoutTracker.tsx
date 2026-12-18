@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   RefreshCw,
   ExternalLink,
+  Timer,
 } from 'lucide-react';
 import {
   WorkoutSession,
@@ -34,6 +35,13 @@ import {
   inferAtlasMuscleFromName,
 } from '../machineCatalog';
 import { storage } from '../services/storage';
+import {
+  cancelRestNotification,
+  hapticLight,
+  hapticSuccess,
+  playRestCompleteChime,
+  scheduleRestNotification,
+} from '../services/nativeIos';
 import { LOCAL_MACHINE_PHOTOS_KEY, MuscleAtlas, QueuedAtlasExercise } from './MuscleAtlas';
 
 interface WorkoutTrackerProps {
@@ -85,6 +93,65 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
   const [trainPane, setTrainPane] = useState<'day' | 'atlas' | 'week'>('day');
   const [previewCatalogItem, setPreviewCatalogItem] = useState<GymCatalogItem | null>(null);
   const [localMachinePhotos, setLocalMachinePhotos] = useState<Record<string, string>>({});
+
+  // Built-in Workout Rest Timer (wall-clock driven + iOS native Local Notifications & Haptics)
+  const [restTotalSec, setRestTotalSec] = useState<number>(90);
+  const [restEndAt, setRestEndAt] = useState<number | null>(null);
+  const [restRemainingSec, setRestRemainingSec] = useState<number>(0);
+  const [restJustFinished, setRestJustFinished] = useState<boolean>(false);
+
+  const startRestTimer = (seconds: number, label?: string) => {
+    const clamped = Math.max(5, Math.round(seconds));
+    hapticLight();
+    setRestJustFinished(false);
+    setRestTotalSec(clamped);
+    setRestRemainingSec(clamped);
+    setRestEndAt(Date.now() + clamped * 1000);
+    scheduleRestNotification(clamped, label || sessionName.trim() || undefined);
+  };
+
+  const adjustRestTimer = (deltaSec: number) => {
+    if (!restEndAt) return;
+    hapticLight();
+    const nextRem = Math.max(5, Math.ceil((restEndAt - Date.now()) / 1000) + deltaSec);
+    setRestTotalSec((prev) => Math.max(prev, nextRem));
+    setRestRemainingSec(nextRem);
+    setRestEndAt(Date.now() + nextRem * 1000);
+    scheduleRestNotification(nextRem, sessionName.trim() || undefined);
+  };
+
+  const stopRestTimer = () => {
+    hapticLight();
+    setRestEndAt(null);
+    setRestRemainingSec(0);
+    setRestJustFinished(false);
+    cancelRestNotification();
+  };
+
+  useEffect(() => {
+    if (!restEndAt) return;
+    const tick = () => {
+      const left = Math.ceil((restEndAt - Date.now()) / 1000);
+      if (left <= 0) {
+        setRestEndAt(null);
+        setRestRemainingSec(0);
+        setRestJustFinished(true);
+        hapticSuccess();
+        playRestCompleteChime();
+      } else {
+        setRestRemainingSec(left);
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 500);
+    return () => window.clearInterval(id);
+  }, [restEndAt]);
+
+  useEffect(() => {
+    if (!restJustFinished) return;
+    const id = window.setTimeout(() => setRestJustFinished(false), 6000);
+    return () => window.clearTimeout(id);
+  }, [restJustFinished]);
 
   useEffect(() => {
     let alive = true;
@@ -623,6 +690,10 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
 
   const handleLogWorkout = () => {
     if (!sessionName.trim() || exercises.length === 0) return;
+    hapticSuccess();
+    cancelRestNotification();
+    setRestEndAt(null);
+    setRestRemainingSec(0);
     const session: WorkoutSession = {
       id: editingWorkoutId || nid(),
       date: new Date(sessionDate).toISOString(),
@@ -1479,6 +1550,77 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
                 </div>
               )}
 
+              {/* Built-in Rest Timer Bar (native iOS local notification + haptics when resting between sets) */}
+              {!editingTemplateId && (
+                <div className="border border-[#CFCBC0] bg-[#FAF9F6] rounded px-2.5 py-2 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Timer className="w-3.5 h-3.5 text-[#171717] shrink-0" />
+                      <span className="text-xs font-bold text-[#171717]">組間休息</span>
+                      {restEndAt ? (
+                        <span className="font-mono text-sm font-bold text-[#B91C1C] ml-1">
+                          {String(Math.floor(restRemainingSec / 60)).padStart(2, '0')}:
+                          {String(restRemainingSec % 60).padStart(2, '0')}
+                        </span>
+                      ) : restJustFinished ? (
+                        <span className="font-mono text-xs font-semibold text-[#2E5A36] ml-1">
+                          休息完成！準備下一組
+                        </span>
+                      ) : (
+                        <span className="font-mono text-[11px] text-[#78716C]">
+                          鎖屏都會響通知提醒
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {restEndAt ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => adjustRestTimer(15)}
+                            className="px-2 py-0.5 bg-[#ECEBE4] border border-[#CFCBC0] hover:border-[#171717] rounded font-mono text-[11px] font-semibold text-[#171717]"
+                          >
+                            +15s
+                          </button>
+                          <button
+                            type="button"
+                            onClick={stopRestTimer}
+                            className="px-2 py-0.5 border border-[#E6B8B7] bg-[#FDEBEC] text-[#9F2F2D] rounded text-[11px] font-semibold"
+                          >
+                            停止
+                          </button>
+                        </>
+                      ) : (
+                        ([60, 90, 120, 180] as const).map((sec) => (
+                          <button
+                            key={sec}
+                            type="button"
+                            onClick={() => startRestTimer(sec)}
+                            className="px-2 py-0.5 bg-[#F5F5F1] border border-[#CFCBC0] hover:border-[#171717] rounded font-mono text-[11px] font-semibold text-[#171717]"
+                          >
+                            {sec >= 120 ? `${sec / 60}m` : `${sec}s`}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                  {restEndAt && (
+                    <div className="w-full h-1 bg-[#ECEBE4] rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#B91C1C] transition-all duration-500"
+                        style={{
+                          width: `${Math.min(
+                            100,
+                            Math.max(0, (restRemainingSec / Math.max(1, restTotalSec)) * 100)
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Session Name / Date / Quick Template Load */}
               <div className="grid grid-cols-12 gap-2 pb-2.5 border-b border-[#DCDAD2]">
                 <div className={editingTemplateId ? 'col-span-12' : 'col-span-7'}>
@@ -1679,6 +1821,7 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => {
+                                      hapticLight();
                                       const lastSet = ex.setsData?.[ex.setsData.length - 1];
                                       const newSet: ExerciseSet = {
                                         id: nid(),

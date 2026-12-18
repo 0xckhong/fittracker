@@ -23,6 +23,7 @@ import {
   IdentifiedGymMachine,
 } from '../services/aiNutrition';
 import { storage } from '../services/storage';
+import { hapticLight, hapticSelection } from '../services/nativeIos';
 import { preparePhotoUpload } from './NutritionTracker';
 
 export const LOCAL_MACHINE_PHOTOS_KEY = 'fitness_machine_photos';
@@ -216,6 +217,7 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
   };
 
   const handleSelectMuscle = (mId: AtlasMuscleId) => {
+    hapticSelection();
     setSelectedMuscle(mId);
     setSearchQuery('');
     setBrandFilter('all');
@@ -305,6 +307,7 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
   };
 
   const handleToggleQueueOrAdd = (item: GymCatalogItem) => {
+    hapticLight();
     const entry: QueuedAtlasExercise = {
       item,
       seatNote: getSeatNote(item),

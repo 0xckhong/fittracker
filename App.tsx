@@ -30,6 +30,7 @@ import { ProfileSettings } from './components/ProfileSettings';
 import { UserProfile, FoodLogEntry, WorkoutSession, MacroPreset, FoodItem, WorkoutTemplate, WeightEntry, DailyGoal, SleepEntry, CustomExercise, AppSettings, DailyHealthActivity, withoutClientApiKey, mergeGymPrefs } from './types';
 
 import { storage } from './services/storage';
+import { initNativeIos, hapticSelection } from './services/nativeIos';
 import {
   CloudConfig,
   CloudMeta,
@@ -188,6 +189,11 @@ const App: React.FC = () => {
   const dirtySinceCloudSyncRef = useRef(false);
   const cloudBusyRef = useRef(false);
   const lastMetaCheckAtRef = useRef(0);
+
+  // Initialize native iOS status bar, keyboard accessory bar, and safe-area hook (no-op on web)
+  useEffect(() => {
+    initNativeIos();
+  }, []);
 
   // Initial Data Load
   useEffect(() => {
@@ -954,7 +960,10 @@ const NavItem: React.FC<{ index: string; isActive: boolean; onClick: () => void;
 const MobileNavItem: React.FC<{ isActive: boolean; onClick: () => void; icon: React.ReactNode; label: string }> = ({ isActive, onClick, icon, label }) => (
   <button
     type="button"
-    onClick={onClick}
+    onClick={() => {
+      if (!isActive) hapticSelection();
+      onClick();
+    }}
     className={`relative h-12 flex flex-col items-center justify-center gap-0.5 transition-colors ${
       isActive ? 'text-[#171717] font-bold' : 'text-[#78716C] font-medium'
     }`}

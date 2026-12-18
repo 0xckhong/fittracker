@@ -55,6 +55,9 @@
   .app-main {
     padding-top: calc(env(safe-area-inset-top, 20px) + 18px) !important;
   }
+  .ios-native .app-main {
+    padding-top: calc(env(safe-area-inset-top, 44px) + 12px) !important;
+  }
   /* Prevent iOS Safari / WKWebView auto-zoom on input focus */
   input,
   select,

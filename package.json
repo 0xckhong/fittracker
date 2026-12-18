@@ -7,10 +7,19 @@
     "dev": "vite",
     "build": "vite build",
     "deploy": "npm run build && node scripts/deploy-gh-pages.mjs",
+    "ios:sync": "npm run build && npx cap sync ios",
+    "ios:open": "npx cap open ios",
     "lint": "tsc --noEmit",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/haptics": "^8.0.2",
+    "@capacitor/ios": "^8.7.1",
+    "@capacitor/keyboard": "^8.0.6",
+    "@capacitor/local-notifications": "^8.3.2",
+    "@capacitor/status-bar": "^8.0.4",
     "@google/genai": "^1.38.0",
     "heic2any": "^0.0.4",
     "idb": "^8.0.3",
@@ -20,6 +29,7 @@
     "recharts": "^3.7.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.7.1",
     "@types/node": "^22.14.0",
     "@vitejs/plugin-react": "^5.0.0",
     "autoprefixer": "^10.4.20",
