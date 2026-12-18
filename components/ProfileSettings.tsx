@@ -277,6 +277,8 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
     'balanced'
   );
   const [showSmartWizard, setShowSmartWizard] = useState(false);
+  const [confirmClearAllStep, setConfirmClearAllStep] = useState<0 | 1>(0);
+  const [clearAllDoneMsg, setClearAllDoneMsg] = useState<string | null>(null);
   const [setupPage, setSetupPage] = useState<'home' | 'detail'>('home');
   const [showCloudSettings, setShowCloudSettings] = useState<boolean>(() => !cloudConfig?.token);
   const [confirmCloudPull, setConfirmCloudPull] = useState(false);
@@ -1751,6 +1753,104 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
               >
                 {importStatus.message}
               </div>
+            )}
+          </section>
+
+          {/* App Store Privacy Policy & Clear All Local Data */}
+          <section className="border border-[#CFCBC0] bg-[#FAF9F6] rounded p-3 space-y-2.5">
+            <div className="flex items-center justify-between pb-1.5 border-b border-[#DCDAD2]">
+              <h2 className="text-xs font-bold text-[#171717]">資料與私隱</h2>
+              <a
+                href="./privacy.html"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-mono text-[11px] text-[#57534E] underline hover:text-[#171717]"
+              >
+                私隱政策 ↗
+              </a>
+            </div>
+            <p className="text-[11px] text-[#57534E] leading-relaxed">
+              所有紀錄預設只存於本機裝置。如欲重置或永久刪除本機所有飲食、訓練、體重、睡眠及實拍器材封面，可於下方一鍵清空（建議先匯出 JSON 備份）。
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {confirmClearAllStep === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClearAllDoneMsg(null);
+                    setConfirmClearAllStep(1);
+                  }}
+                  className="px-3 py-1.5 border border-[#E6B8B7] bg-[#FDEBEC] text-[#9F2F2D] rounded text-xs font-semibold"
+                >
+                  清除所有本機資料
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        setFoodLogs?.([]);
+                        setFavorites?.([]);
+                        setWorkouts?.([]);
+                        setWorkoutTemplates?.([]);
+                        setWeightEntries?.([]);
+                        setSleepEntries?.([]);
+                        setDailyGoals?.({});
+                        setHealthActivity?.({});
+                        setCustomExercises?.([]);
+                        const keysToClear = [
+                          'fitness_profile',
+                          'fitness_food_logs',
+                          'fitness_favorites',
+                          'fitness_workouts',
+                          'fitness_workout_templates',
+                          'fitness_macro_presets',
+                          'fitness_weight_entries',
+                          'fitness_sleep_entries',
+                          'fitness_daily_goals',
+                          'fitness_custom_exercises',
+                          'fitness_app_settings',
+                          'fitness_health_activity',
+                          'fitness_machine_photos',
+                        ];
+                        if (window.indexedDB) {
+                          const req = indexedDB.deleteDatabase('fitness_tracker_db');
+                          await new Promise<void>((resolve) => {
+                            req.onsuccess = () => resolve();
+                            req.onerror = () => resolve();
+                            req.onblocked = () => resolve();
+                          });
+                        }
+                        keysToClear.forEach((k) => {
+                          try {
+                            localStorage.removeItem(k);
+                          } catch {}
+                        });
+                        setConfirmClearAllStep(0);
+                        setClearAllDoneMsg('已清空所有本機資料，即將重新載入...');
+                        setTimeout(() => window.location.reload(), 600);
+                      } catch {
+                        setConfirmClearAllStep(0);
+                        setClearAllDoneMsg('清除失敗，請稍後再試。');
+                      }
+                    }}
+                    className="px-3 py-1.5 bg-[#9F2F2D] text-[#F5F5F1] rounded text-xs font-semibold"
+                  >
+                    確定永久刪除全部資料
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearAllStep(0)}
+                    className="px-2.5 py-1.5 border border-[#CFCBC0] bg-[#F5F5F1] text-[#57534E] rounded text-xs"
+                  >
+                    取消
+                  </button>
+                </>
+              )}
+            </div>
+            {clearAllDoneMsg && (
+              <p className="text-[11px] font-medium text-[#2E5A36]">{clearAllDoneMsg}</p>
             )}
           </section>
         </div>

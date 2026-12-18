@@ -30,112 +30,20 @@
         if (!root) return;
         var text = (root.innerText || '').trim();
         if (!text || text.indexOf('Loading FitTracker') !== -1) {
-          root.innerHTML = '<div style="padding:1.5rem;font-family:system-ui;max-width:26rem;margin:2rem auto;color:#171717"><h1 style="font-size:1rem;margin:0 0 .5rem">FitTracker 開唔到</h1><p style="color:#57534E;font-size:.85rem;line-height:1.5">請完全關閉 Safari 同主畫面個 App 再開一次。唔好清除網站資料，否則本機紀錄會消失。</p></div>';
+          root.innerHTML = '<div style="padding:1.5rem;font-family:system-ui;max-width:26rem;margin:2rem auto;color:#171717"><h1 style="font-size:1rem;margin:0 0 .5rem">FitTracker 開唔到</h1><p style="color:#57534E;font-size:.85rem;line-height:1.5">請完全關閉 App 再開一次。唔好清除網站資料，否則本機紀錄會消失。</p></div>';
         }
       }, 8000);
     </script>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-      tailwind.config = {
-        theme: {
-          extend: {
-            fontFamily: {
-              sans: [
-                '-apple-system',
-                'BlinkMacSystemFont',
-                '"SF Pro Text"',
-                '"Helvetica Neue"',
-                '"PingFang HK"',
-                '"Noto Sans TC"',
-                'sans-serif',
-              ],
-              mono: [
-                '"JetBrains Mono"',
-                '"SF Mono"',
-                'ui-monospace',
-                'Menlo',
-                'monospace',
-              ],
-            },
-            colors: {
-              paper: {
-                DEFAULT: '#F5F5F1',
-                subtle: '#ECEBE4',
-                card: '#FAF9F6',
-                line: '#DCDAD2',
-                strong: '#CFCBC0',
-              },
-              ink: {
-                DEFAULT: '#171717',
-                muted: '#57534E',
-                faint: '#78716C',
-              },
-            },
-          },
-        },
-      };
-    </script>
+
+    <!-- Non-blocking monospace font; falls back cleanly to iOS SF Mono offline -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <style>
-      html, body, #root { min-height: 100dvh; }
-      body {
-        margin: 0;
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "PingFang HK", sans-serif;
-        background-color: #F5F5F1;
-        color: #171717;
-        -webkit-font-smoothing: antialiased;
-        font-variant-numeric: tabular-nums;
-      }
-      /* Subtle warm paper grain overlay (pointer-events-none, zero layout cost) */
-      body::before {
-        content: "";
-        position: fixed;
-        inset: 0;
-        pointer-events: none;
-        z-index: 9999;
-        opacity: 0.022;
-        background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-      }
-      @media (max-width: 767px) {
-        .app-main {
-          padding-top: calc(env(safe-area-inset-top, 20px) + 32px) !important;
-        }
-        /* Prevent iOS Safari auto-zoom on focus while keeping compact visual height */
-        input, select, textarea {
-          font-size: 16px !important;
-        }
-        input::placeholder, textarea::placeholder {
-          font-size: 12px !important;
-        }
-      }
-      button, a, input, select, textarea {
-        touch-action: manipulation;
-      }
-      .tnum {
-        font-variant-numeric: tabular-nums;
-      }
-      #boot-fallback {
-        padding: 2rem;
-        text-align: center;
-        color: #78716C;
-        font-size: 13px;
-        font-family: "JetBrains Mono", ui-monospace, monospace;
-      }
-      /* Clean thin scrollbars */
-      .custom-scrollbar::-webkit-scrollbar {
-        width: 4px;
-        height: 4px;
-      }
-      .custom-scrollbar::-webkit-scrollbar-track {
-        background: transparent;
-      }
-      .custom-scrollbar::-webkit-scrollbar-thumb {
-        background: #CFCBC0;
-        border-radius: 2px;
-      }
-    </style>
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
+    />
   </head>
   <body>
     <div id="root">
