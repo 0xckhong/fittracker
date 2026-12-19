@@ -30,7 +30,14 @@ import { ProfileSettings } from './components/ProfileSettings';
 import { UserProfile, FoodLogEntry, WorkoutSession, MacroPreset, FoodItem, WorkoutTemplate, WeightEntry, DailyGoal, SleepEntry, CustomExercise, AppSettings, DailyHealthActivity, withoutClientApiKey, mergeGymPrefs } from './types';
 
 import { storage } from './services/storage';
-import { initNativeIos, hapticSelection } from './services/nativeIos';
+import {
+  initNativeIos,
+  hapticSelection,
+  hapticSuccess,
+  isNativeIos,
+  syncNativeAppleHealth,
+  shareOrDownloadJsonFile,
+} from './services/nativeIos';
 import {
   CloudConfig,
   CloudMeta,
@@ -517,6 +524,27 @@ const App: React.FC = () => {
   };
 
   const handleSyncAppleHealth = async (manual = false) => {
+    // Native iOS App: read directly from Apple Health (HealthKit) with zero Shortcut or GitHub Token
+    if (isNativeIos()) {
+      if (manual) {
+        setAppleHealthSyncState('syncing');
+        setAppleHealthMessage('正從 Apple Health 讀取最近 14 日健康紀錄…');
+      }
+      try {
+        const nativePayload = await syncNativeAppleHealth(14);
+        const applied = applyAppleHealthBundle(nativePayload, undefined, manual);
+        if (applied && manual) {
+          hapticSuccess();
+        }
+      } catch (err: any) {
+        if (manual) {
+          setAppleHealthSyncState('error');
+          setAppleHealthMessage(String(err?.message || '讀取 Apple Health 失敗'));
+        }
+      }
+      return;
+    }
+
     const cfg = readCloudConfig();
     if (!cfg.token.trim()) {
       if (manual) {
@@ -673,14 +701,10 @@ const App: React.FC = () => {
     }
   };
 
-  const saveToFile = () => {
+  const saveToFile = async () => {
     const data = buildExportPayload();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `fitness_backup_${new Date().toLocaleDateString('sv-SE')}.json`;
-    link.click();
+    const filename = `fitness_backup_${new Date().toLocaleDateString('sv-SE')}.json`;
+    await shareOrDownloadJsonFile(filename, JSON.stringify(data, null, 2));
     setLastSaved(new Date());
     setHasUnsavedChanges(false);
     setShowSaveModal(false);
@@ -796,8 +820,8 @@ const App: React.FC = () => {
           <NavItem index="03" isActive={activeTab === 'workouts'} onClick={() => setActiveTab('workouts')} label="訓練" />
           <NavItem index="04" isActive={activeTab === 'profile'} onClick={() => setActiveTab('profile')} label="設定" />
         </nav>
-        <div className="px-5 py-3 border-t border-[#DCDAD2] font-mono text-[11px] text-[#78716C]">
-          CHUN Q · LOGBOOK
+        <div className="px-5 py-3 border-t border-[#DCDAD2] font-mono text-[11px] text-[#78716C] truncate">
+          {(profile.name || 'FITTRACKER').toUpperCase()} · LOGBOOK
         </div>
       </aside>
 

@@ -78,5 +78,9 @@
 	<string>FitTracker 需要存取相簿以選取食物相片、營養標籤或健身器材實拍封面。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>FitTracker 需要儲存相片或備份內容至你的相簿。</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>FitTracker 需要讀取你的 Apple Health 體重、體脂、睡眠時間、步數及活動熱量消耗，以便在總覽自動同步並計算每日淨熱量。</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>FitTracker 可能會於你同意後將你記錄的體重或訓練資料寫入 Apple Health。</string>
 </dict>
 </plist>

@@ -1,8 +1,31 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { Keyboard, KeyboardStyle } from '@capacitor/keyboard';
 import { LocalNotifications } from '@capacitor/local-notifications';
+
+export interface NativeHealthKitDay {
+  date: string;
+  weight?: number;
+  bodyFat?: number;
+  sleepHours?: number;
+  activeCalories?: number;
+  steps?: number;
+  exerciseMinutes?: number;
+}
+
+export interface NativeHealthKitSyncResult {
+  updatedAt: string;
+  days: NativeHealthKitDay[];
+}
+
+interface FitTrackerHealthKitPlugin {
+  isAvailable(): Promise<{ available: boolean }>;
+  requestAuthorization(): Promise<{ granted: boolean }>;
+  syncRecent(options?: { days?: number }): Promise<NativeHealthKitSyncResult>;
+}
+
+const FitTrackerHealthKit = registerPlugin<FitTrackerHealthKitPlugin>('FitTrackerHealthKit');
 
 const REST_TIMER_NOTIFICATION_ID = 9001;
 
@@ -150,4 +173,61 @@ export function playRestCompleteChime(): void {
       ctx.close().catch(() => {});
     }, 900);
   } catch {}
+}
+
+export async function isNativeHealthKitAvailable(): Promise<boolean> {
+  if (!isNativeIos()) return false;
+  try {
+    const res = await FitTrackerHealthKit.isAvailable();
+    return Boolean(res?.available);
+  } catch {
+    return false;
+  }
+}
+
+export async function syncNativeAppleHealth(days = 14): Promise<NativeHealthKitSyncResult> {
+  if (!isNativeIos()) {
+    throw new Error('原生 HealthKit 同步僅適用於 iOS App。');
+  }
+  return FitTrackerHealthKit.syncRecent({ days });
+}
+
+/**
+ * Export a JSON backup using the native iOS Share Sheet when supported (lets iPhone users
+ * save directly to iCloud Drive / Files app or AirDrop), falling back cleanly to download.
+ */
+export async function shareOrDownloadJsonFile(
+  filename: string,
+  jsonContent: string
+): Promise<'shared' | 'downloaded'> {
+  const blob = new Blob([jsonContent], { type: 'application/json' });
+  const nav = typeof navigator !== 'undefined' ? (navigator as any) : null;
+
+  if (nav && typeof nav.share === 'function' && typeof File === 'function') {
+    try {
+      const file = new File([blob], filename, { type: 'application/json' });
+      const canShareFiles =
+        typeof nav.canShare === 'function' ? nav.canShare({ files: [file] }) : isNativeIos();
+      if (canShareFiles) {
+        await nav.share({
+          title: 'FitTracker 備份檔',
+          files: [file],
+        });
+        return 'shared';
+      }
+    } catch (err: any) {
+      // User dismissed share sheet — do not trigger a second download
+      if (err?.name === 'AbortError') return 'shared';
+    }
+  }
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return 'downloaded';
 }

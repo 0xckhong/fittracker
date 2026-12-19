@@ -48,6 +48,11 @@ import {
   saveAiModelTier,
   lookupNutritionLabel,
 } from '../services/aiNutrition';
+import {
+  hapticLight,
+  isNativeIos,
+  shareOrDownloadJsonFile,
+} from '../services/nativeIos';
 
 interface ProfileSettingsProps {
   profile: UserProfile;
@@ -279,6 +284,10 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   const [showSmartWizard, setShowSmartWizard] = useState(false);
   const [confirmClearAllStep, setConfirmClearAllStep] = useState<0 | 1>(0);
   const [clearAllDoneMsg, setClearAllDoneMsg] = useState<string | null>(null);
+  const nativeIos = isNativeIos();
+  const [showAdvancedGitHubSync, setShowAdvancedGitHubSync] = useState(
+    () => !isNativeIos() || Boolean(cloudConfig?.token)
+  );
   const [setupPage, setSetupPage] = useState<'home' | 'detail'>('home');
   const [showCloudSettings, setShowCloudSettings] = useState<boolean>(() => !cloudConfig?.token);
   const [confirmCloudPull, setConfirmCloudPull] = useState(false);
@@ -580,7 +589,8 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
     return copy;
   };
 
-  const exportSystemBackup = () => {
+  const exportSystemBackup = async () => {
+    hapticLight();
     const cleanLogs = foodLogs.map(stripPhoto);
     const cleanFavorites = favorites.map(stripPhoto);
     const backupData = {
@@ -601,11 +611,8 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
       exportTimestamp: new Date().toISOString(),
       timestamp: new Date().toISOString(),
     };
-    const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `fitness_full_backup_${new Date().toLocaleDateString('sv-SE')}.json`;
-    link.click();
+    const filename = `fitness_full_backup_${new Date().toLocaleDateString('sv-SE')}.json`;
+    await shareOrDownloadJsonFile(filename, JSON.stringify(backupData, null, 2));
   };
 
   const handleImportClick = (
@@ -1004,23 +1011,40 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
             )}
           </section>
 
-          {/* 02 · GitHub Private Repo Cloud Backup & Sync */}
+          {/* 02 · GitHub Private Repo Cloud Backup & Sync (Collapsible optional power-user card in native iOS App Store build) */}
           <section className="border border-[#CFCBC0] bg-[#FAF9F6] rounded p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#DCDAD2]">
               <div className="flex items-baseline gap-2">
                 <span className="font-mono text-xs text-[#78716C]">02</span>
                 <h2 className="text-xs font-bold text-[#171717]">
-                  GitHub 私人雲端同步（iPhone ⇄ Mac）
+                  {nativeIos ? '進階跨裝置同步（GitHub 私人倉庫，選填）' : 'GitHub 私人雲端同步（iPhone ⇄ Mac）'}
                 </h2>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowCloudSettings((v) => !v)}
-                className="font-mono text-xs text-[#171717] underline shrink-0"
-              >
-                {showCloudSettings ? '收起' : cloudConfig?.token ? '更改 Token' : '設定 Token'}
-              </button>
+              {nativeIos && !showAdvancedGitHubSync ? (
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedGitHubSync(true)}
+                  className="font-mono text-xs text-[#57534E] underline shrink-0"
+                >
+                  展開進階選項
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowCloudSettings((v) => !v)}
+                  className="font-mono text-xs text-[#171717] underline shrink-0"
+                >
+                  {showCloudSettings ? '收起' : cloudConfig?.token ? '更改 Token' : '設定 Token'}
+                </button>
+              )}
             </div>
+
+            {nativeIos && !showAdvancedGitHubSync ? (
+              <p className="text-[11px] text-[#78716C] leading-relaxed">
+                一般使用無需設定；你可直接用下方「備份至檔案 / iCloud」備份資料。進階用戶亦可展開連接個人私人 GitHub 倉庫同步。
+              </p>
+            ) : (
+              <>
 
             {cloudMeta ? (
               <p className="font-mono text-[11px] text-[#57534E] leading-relaxed">
@@ -1229,25 +1253,120 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                 {cloudMessage}
               </div>
             )}
+              </>
+            )}
           </section>
 
-          {/* 03 · Apple Health Cloud Sync v2 (Multi-Day Backfill & Step-by-Step Guide) */}
+          {/* 03 · Apple Health Sync (Native HealthKit on iOS App; Shortcuts Cloud Sync on Web/PWA) */}
           <section className="border border-[#CFCBC0] bg-[#FAF9F6] rounded p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#DCDAD2]">
               <div className="flex items-baseline gap-2">
                 <span className="font-mono text-xs text-[#78716C]">03</span>
                 <h2 className="text-xs font-bold text-[#171717]">
-                  Apple Health 雲端同步（一鍵補齊 7 日數據）
+                  {nativeIos
+                    ? 'Apple Health 原生同步（HealthKit）'
+                    : 'Apple Health 雲端同步（一鍵補齊 7 日數據）'}
                 </h2>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowHealthGuide((v) => !v)}
-                className="font-mono text-xs font-semibold text-[#171717] underline shrink-0"
-              >
-                {showHealthGuide ? '收起教學' : '詳細設定教學'}
-              </button>
+              {!nativeIos && (
+                <button
+                  type="button"
+                  onClick={() => setShowHealthGuide((v) => !v)}
+                  className="font-mono text-xs font-semibold text-[#171717] underline shrink-0"
+                >
+                  {showHealthGuide ? '收起教學' : '詳細設定教學'}
+                </button>
+              )}
             </div>
+
+            {nativeIos ? (
+              <>
+                <p className="text-xs text-[#57534E] leading-relaxed">
+                  直接透過 iOS 原生 HealthKit 讀取最近{' '}
+                  <span className="font-semibold text-[#171717]">
+                    14 日體重、體脂率、過夜睡眠、步數、動態熱量消耗及運動分鐘
+                  </span>
+                  ，所有健康資料只儲存在你的 iPhone 本機，免安裝捷徑、免設定雲端帳號。
+                </p>
+
+                {Object.keys(healthActivity).length > 0 && (() => {
+                  const latestKey = Object.keys(healthActivity).sort().slice(-1)[0];
+                  const latestAct = healthActivity[latestKey];
+                  return (
+                    <p className="font-mono text-[11px] text-[#171717] bg-[#ECEBE4] px-2.5 py-1.5 rounded-sm">
+                      最新同步（{latestKey}）：
+                      {latestAct?.steps != null ? ` ${latestAct.steps.toLocaleString()} 步` : ''}
+                      {latestAct?.activeCalories != null ? ` · 動態 ${latestAct.activeCalories} kcal` : ''}
+                      {latestAct?.exerciseMinutes != null ? ` · 運動 ${latestAct.exerciseMinutes}m` : ''}
+                    </p>
+                  );
+                })()}
+
+                <button
+                  type="button"
+                  disabled={appleHealthSyncState === 'syncing'}
+                  onClick={() => {
+                    hapticLight();
+                    onSyncAppleHealth?.();
+                  }}
+                  className="w-full py-2.5 px-3 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40"
+                >
+                  {appleHealthSyncState === 'syncing' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>連接並同步 Apple Health（最近 14 日）</span>
+                </button>
+
+                {appleHealthMessage && (
+                  <div
+                    className={`px-2.5 py-2 rounded text-xs font-medium border leading-relaxed ${
+                      appleHealthSyncState === 'error'
+                        ? 'bg-[#FDEBEC] text-[#9F2F2D] border-[#E6B8B7]'
+                        : 'bg-[#EDF3EC] text-[#2E5A36] border-[#B8D4BC]'
+                    }`}
+                  >
+                    {appleHealthMessage}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between py-1.5 border-t border-[#DCDAD2]">
+                  <div>
+                    <p className="text-xs font-semibold text-[#171717]">
+                      將 Apple Health 活動消耗計入每日淨熱量
+                    </p>
+                    <p className="text-[11px] text-[#78716C]">
+                      如 TDEE 已包含運動倍數建議關閉，避免重覆增加卡路里配額
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAppSettings?.((prev) => ({
+                        ...(prev || {}),
+                        includeAppleHealthBurnInNet: !prev?.includeAppleHealthBurnInNet,
+                      }))
+                    }
+                    className={`w-10 h-5 rounded-sm border transition-colors relative shrink-0 ${
+                      appSettings?.includeAppleHealthBurnInNet
+                        ? 'bg-[#171717] border-[#171717]'
+                        : 'bg-[#ECEBE4] border-[#CFCBC0]'
+                    }`}
+                    aria-label="Toggle Apple Health burn in net calories"
+                  >
+                    <span
+                      className={`block w-3.5 h-3.5 rounded-sm transition-transform ${
+                        appSettings?.includeAppleHealthBurnInNet
+                          ? 'bg-[#F5F5F1] translate-x-5'
+                          : 'bg-[#57534E] translate-x-0.5'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
 
             <p className="text-xs text-[#57534E] leading-relaxed">
               透過 iPhone 內置「捷徑 (Shortcuts)」一次過讀取{' '}
@@ -1647,6 +1766,8 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                 </div>
               </div>
             )}
+              </>
+            )}
           </section>
 
           {/* 04 · Local JSON Backup, Apple Health & CSV */}
@@ -1680,8 +1801,12 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                 onClick={exportSystemBackup}
                 className="py-2 px-3 border border-[#CFCBC0] bg-[#ECEBE4] hover:border-[#171717] text-[#171717] rounded text-xs font-semibold flex items-center justify-center gap-1.5"
               >
-                <Download className="w-3.5 h-3.5" />
-                <span>匯出完整備份</span>
+                {nativeIos ? (
+                  <Share2 className="w-3.5 h-3.5" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                <span>{nativeIos ? '備份至檔案 / iCloud' : '匯出完整備份'}</span>
               </button>
             </div>
 
