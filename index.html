@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>FitTracker</title>
+
+    <link rel="manifest" href="./manifest.json" />
+
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="FitTracker" />
+    <link rel="apple-touch-icon" href="./icon-180.png" />
+    <link rel="apple-touch-icon" sizes="152x152" href="./icon-152.png" />
+    <link rel="apple-touch-icon" sizes="120x120" href="./icon-120.png" />
+    <meta name="theme-color" content="#F5F5F1" />
+
+    <!-- Unregister legacy service workers so deploys never serve a stale blank cache -->
+    <script>
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then((regs) => {
+          regs.forEach((r) => r.unregister());
+        }).catch(() => {});
+        if (window.caches && caches.keys) {
+          caches.keys().then((keys) => keys.forEach((k) => caches.delete(k))).catch(() => {});
+        }
+      }
+      setTimeout(function () {
+        var root = document.getElementById('root');
+        if (!root) return;
+        var text = (root.innerText || '').trim();
+        if (!text || text.indexOf('Loading FitTracker') !== -1) {
+          root.innerHTML = '<div style="padding:1.5rem;font-family:system-ui;max-width:26rem;margin:2rem auto;color:#171717"><h1 style="font-size:1rem;margin:0 0 .5rem">FitTracker 開唔到</h1><p style="color:#57534E;font-size:.85rem;line-height:1.5">請完全關閉 App 再開一次。唔好清除網站資料，否則本機紀錄會消失。</p></div>';
+        }
+      }, 8000);
+    </script>
+
+    <!-- Non-blocking monospace font; falls back cleanly to iOS SF Mono offline -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
+    />
+    <script type="module" crossorigin src="./assets/index-CS8Ap9Q1.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-c3BXN6-j.css">
+  </head>
+  <body>
+    <div id="root">
+      <div id="boot-fallback">Loading FitTracker...</div>
+    </div>
+  </body>
+</html>
