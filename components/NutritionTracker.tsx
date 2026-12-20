@@ -40,6 +40,14 @@ import {
   type LabelLookup,
 } from '../services/aiNutrition';
 import { COMMON_FOOD_DATABASE } from '../commonFoods';
+import {
+  HK_OCCASION_PRESETS,
+  ALCOHOL_ADDONS,
+  AlcoholAddonId,
+  HkOccasionPreset,
+  OccasionLevel,
+} from '../hkOccasionPresets';
+import { hapticLight, hapticSuccess } from '../services/nativeIos';
 import { bytesToDataUrl, extractJpegPreview, sniffImageType, tiffJpegLocation } from '../photoPrepare.mjs';
 
 // Extend the entry to have a guaranteed unique ID for the specific log instance
@@ -637,6 +645,25 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchSource, setSearchSource] = useState<'Database' | 'History'>('Database');
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showOccasionModal, setShowOccasionModal] = useState(false);
+  const [occasionId, setOccasionId] = useState<string>(HK_OCCASION_PRESETS[0].id);
+  const [occasionLevel, setOccasionLevel] = useState<OccasionLevel>('normal');
+  const [occasionAlcohol, setOccasionAlcohol] = useState<AlcoholAddonId>('none');
+  const [occasionMultiplier, setOccasionMultiplier] = useState<number>(1);
+  const [occasionMeal, setOccasionMeal] = useState<MealType>('Dinner');
+  const [occasionDate, setOccasionDate] = useState<string>(selectedDate);
+
+  const openOccasionModal = (preset?: HkOccasionPreset) => {
+    hapticLight();
+    const target = preset || HK_OCCASION_PRESETS[0];
+    setOccasionId(target.id);
+    setOccasionLevel('normal');
+    setOccasionAlcohol('none');
+    setOccasionMultiplier(1);
+    setOccasionMeal(target.defaultMeal || selectedMeal);
+    setOccasionDate(selectedDate);
+    setShowOccasionModal(true);
+  };
   const [editingLog, setEditingLog] = useState<PreciseLogEntry | null>(null);
   const [isDeletingLog, setIsDeletingLog] = useState(false);
   const [deletingLibraryId, setDeletingLibraryId] = useState<string | null>(null);
@@ -1242,11 +1269,19 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => openOccasionModal()}
+            className="px-2 py-1.5 rounded border border-[#CFCBC0] bg-[#FAF9F6] hover:border-[#171717] text-xs font-medium text-[#171717]"
+            title="香港難計場合快填（飲宴、自助餐、打邊爐、飲茶、兩餸飯等）"
+          >
+            飲宴快填
+          </button>
           <button
             type="button"
             onClick={openManual}
-            className="px-2.5 py-1.5 rounded border border-[#CFCBC0] bg-[#ECEBE4] text-xs font-medium text-[#171717]"
+            className="px-2 py-1.5 rounded border border-[#CFCBC0] bg-[#ECEBE4] text-xs font-medium text-[#171717]"
           >
             手動
           </button>
@@ -1509,6 +1544,29 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
             {labelHint && !showAddModal && !labelHint.found && (
               <p className="text-xs text-[#9F2F2D] font-medium">{labelHint.message}</p>
             )}
+          </section>
+
+          {/* 1.5. Hong Kong Hard-to-Count Occasion Quick Presets (Banquet / Buffet / Hotpot / Dim Sum...) */}
+          <section className="pb-3.5 border-b border-[#DCDAD2] space-y-2">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-[13px] font-bold">香港難計場合快填（免秤重）</span>
+              <span className="font-mono text-[10px] text-[#78716C]">飲宴 / 自助餐 / 打邊爐</span>
+            </div>
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 custom-scrollbar whitespace-nowrap">
+              {HK_OCCASION_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => openOccasionModal(preset)}
+                  className="px-2.5 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] hover:border-[#171717] rounded text-xs font-medium text-[#171717] shrink-0 transition-colors"
+                >
+                  <span>{preset.shortLabel}</span>
+                  <span className="font-mono text-[10px] text-[#78716C] ml-1.5">
+                    ~{preset.tiers.normal.calories}
+                  </span>
+                </button>
+              ))}
+            </div>
           </section>
 
           {/* 2. Quick Add Macros (1 compact block) */}
@@ -2074,6 +2132,248 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
           </div>
         </div>
       )}
+
+      {/* HK Hard-to-Count Occasion Quick-Log Modal */}
+      {showOccasionModal && (() => {
+        const activePreset =
+          HK_OCCASION_PRESETS.find((p) => p.id === occasionId) || HK_OCCASION_PRESETS[0];
+        const tierData = activePreset.tiers[occasionLevel];
+        const isPureAlcoholPreset = activePreset.id === 'hk_happy_hour';
+        const alcoholMeta = isPureAlcoholPreset
+          ? ALCOHOL_ADDONS[0]
+          : ALCOHOL_ADDONS.find((a) => a.id === occasionAlcohol) || ALCOHOL_ADDONS[0];
+
+        const estCalories = Math.round(tierData.calories * occasionMultiplier + alcoholMeta.calories);
+        const estProtein = Math.round(tierData.protein * occasionMultiplier * 10) / 10;
+        const estCarbs = Math.round((tierData.carbs * occasionMultiplier + alcoholMeta.carbs) * 10) / 10;
+        const estFats = Math.round(tierData.fats * occasionMultiplier * 10) / 10;
+
+        const handleConfirmOccasion = () => {
+          const multTag = occasionMultiplier !== 1 ? ` ×${occasionMultiplier}` : '';
+          const drinkTag =
+            !isPureAlcoholPreset && occasionAlcohol !== 'none'
+              ? ` + ${occasionAlcohol === 'lots' ? '3–4杯酒' : '1–2杯酒'}`
+              : '';
+          const entryName = `${activePreset.shortLabel}（${tierData.label}${multTag}${drinkTag}）`;
+          const food: FoodItem = {
+            id: `hk_occ_${activePreset.id}_${Date.now().toString(36)}`,
+            name: entryName,
+            calories: estCalories,
+            protein: estProtein,
+            carbs: estCarbs,
+            fats: estFats,
+            baseAmount: 1,
+            unit: 'meal',
+            category: 'HK Occasion',
+            isFavorite: false,
+          };
+          handleLogFood(food, 1, occasionMeal, occasionDate);
+          hapticSuccess();
+          setShowOccasionModal(false);
+        };
+
+        return (
+          <div
+            className="fixed inset-0 z-[170] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#171717]/55"
+            onClick={() => setShowOccasionModal(false)}
+          >
+            <div
+              className="bg-[#F5F5F1] border-t sm:border border-[#171717] sm:rounded-md w-full sm:max-w-md max-h-[88dvh] flex flex-col overflow-hidden"
+              style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-3.5 py-2.5 border-b border-[#171717] bg-[#FAF9F6] flex items-center justify-between gap-2 shrink-0">
+                <div>
+                  <p className="font-mono text-[10px] text-[#78716C] uppercase">
+                    HK OCCASION PRESET · 免秤重快填
+                  </p>
+                  <h2 className="text-sm font-bold text-[#171717]">香港難計場合估算</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowOccasionModal(false)}
+                  className="p-1 text-[#57534E] hover:text-[#171717]"
+                  aria-label="關閉"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-3.5 space-y-3 overflow-y-auto text-xs custom-scrollbar">
+                {/* Occasion Picker */}
+                <div className="space-y-1.5">
+                  <label className="block font-mono text-[10px] text-[#78716C]">選擇場合</label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {HK_OCCASION_PRESETS.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          hapticLight();
+                          setOccasionId(p.id);
+                          setOccasionMeal(p.defaultMeal);
+                          if (p.id === 'hk_happy_hour') setOccasionAlcohol('none');
+                        }}
+                        className={`px-2 py-1 rounded border text-[11px] transition-colors ${
+                          p.id === activePreset.id
+                            ? 'bg-[#171717] text-[#F5F5F1] border-[#171717] font-semibold'
+                            : 'bg-[#FAF9F6] text-[#57534E] border-[#CFCBC0]'
+                        }`}
+                      >
+                        {p.shortLabel}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Dish summary & practical tip */}
+                <div className="p-2.5 border border-[#DCDAD2] bg-[#FAF9F6] rounded space-y-1">
+                  <p className="font-bold text-[#171717] text-[13px]">{activePreset.name}</p>
+                  <p className="text-[11px] text-[#57534E] leading-snug">
+                    <span className="font-semibold text-[#171717]">常見菜式：</span>
+                    {activePreset.includesHint}
+                  </p>
+                  <p className="text-[11px] text-[#78716C] leading-snug">
+                    <span className="font-semibold text-[#57534E]">食法貼士：</span>
+                    {activePreset.tip}
+                  </p>
+                </div>
+
+                {/* Intensity Level (Light / Normal / Heavy) */}
+                <div className="space-y-1.5">
+                  <label className="block font-mono text-[10px] text-[#78716C]">今餐食成點？</label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(['light', 'normal', 'heavy'] as OccasionLevel[]).map((lvl) => {
+                      const t = activePreset.tiers[lvl];
+                      const active = occasionLevel === lvl;
+                      return (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => {
+                            hapticLight();
+                            setOccasionLevel(lvl);
+                          }}
+                          className={`p-2 rounded border text-left transition-colors ${
+                            active
+                              ? 'bg-[#171717] text-[#F5F5F1] border-[#171717]'
+                              : 'bg-[#FAF9F6] text-[#171717] border-[#CFCBC0]'
+                          }`}
+                        >
+                          <p className="text-xs font-bold">{t.label}</p>
+                          <p
+                            className={`font-mono text-[10px] mt-0.5 ${
+                              active ? 'text-[#CFCBC0]' : 'text-[#78716C]'
+                            }`}
+                          >
+                            {t.calories} kcal
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] text-[#57534E]">{tierData.desc}</p>
+                </div>
+
+                {/* Portion Multiplier */}
+                <div className="space-y-1">
+                  <label className="block font-mono text-[10px] text-[#78716C]">份量微調</label>
+                  <div className="grid grid-cols-5 gap-1">
+                    {([0.5, 0.75, 1, 1.25, 1.5] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setOccasionMultiplier(m)}
+                        className={`py-1 rounded border font-mono text-[11px] transition-colors ${
+                          occasionMultiplier === m
+                            ? 'bg-[#171717] text-[#F5F5F1] border-[#171717] font-bold'
+                            : 'bg-[#FAF9F6] text-[#57534E] border-[#CFCBC0]'
+                        }`}
+                      >
+                        {m}×
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Alcohol Add-on (skip for dedicated Happy Hour preset) */}
+                {!isPureAlcoholPreset && (
+                  <div className="space-y-1">
+                    <label className="block font-mono text-[10px] text-[#78716C]">飲酒加成</label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {ALCOHOL_ADDONS.map((a) => (
+                        <button
+                          key={a.id}
+                          type="button"
+                          onClick={() => setOccasionAlcohol(a.id)}
+                          className={`py-1.5 px-1.5 rounded border text-[11px] transition-colors ${
+                            occasionAlcohol === a.id
+                              ? 'bg-[#ECEBE4] text-[#171717] border-[#171717] font-semibold'
+                              : 'bg-[#FAF9F6] text-[#57534E] border-[#CFCBC0]'
+                          }`}
+                        >
+                          {a.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Date & Meal Type */}
+                <div className="grid grid-cols-12 gap-2">
+                  <div className="col-span-5 min-w-0">
+                    <label className="block font-mono text-[10px] text-[#78716C] mb-1">日期</label>
+                    <input
+                      type="date"
+                      value={occasionDate}
+                      onChange={(e) => setOccasionDate(e.target.value)}
+                      className="block w-full max-w-full min-w-0 box-border appearance-none px-2 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded font-mono text-xs outline-none focus:border-[#171717]"
+                    />
+                  </div>
+                  <div className="col-span-7">
+                    <label className="block font-mono text-[10px] text-[#78716C] mb-1">餐別</label>
+                    <div className="grid grid-cols-4 gap-1">
+                      {MEAL_TYPES.map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setOccasionMeal(m)}
+                          className={`py-1.5 rounded border text-[11px] transition-colors ${
+                            occasionMeal === m
+                              ? 'bg-[#171717] text-[#F5F5F1] border-[#171717] font-semibold'
+                              : 'bg-[#FAF9F6] text-[#57534E] border-[#CFCBC0]'
+                          }`}
+                        >
+                          {MEAL_LABELS_ZH[m].slice(0, 1)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Total Summary Bar + Submit */}
+                <div className="p-2.5 border border-[#171717] bg-[#FAF9F6] rounded flex items-center justify-between gap-2">
+                  <div>
+                    <p className="font-mono text-lg font-bold text-[#171717] leading-none">
+                      {estCalories.toLocaleString()} <span className="text-[11px] font-normal">kcal</span>
+                    </p>
+                    <p className="font-mono text-[11px] text-[#57534E] mt-1">
+                      P {estProtein}g · C {estCarbs}g · F {estFats}g
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleConfirmOccasion}
+                    className="px-3.5 py-2 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold shrink-0 hover:bg-[#2E2E2B]"
+                  >
+                    寫入{MEAL_LABELS_ZH[occasionMeal]}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };
