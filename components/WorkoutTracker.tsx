@@ -93,6 +93,7 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
   const [trainPane, setTrainPane] = useState<'day' | 'atlas' | 'week'>('day');
   const [previewCatalogItem, setPreviewCatalogItem] = useState<GymCatalogItem | null>(null);
   const [localMachinePhotos, setLocalMachinePhotos] = useState<Record<string, string>>({});
+  const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
 
   // Built-in Workout Rest Timer (wall-clock driven + iOS native Local Notifications & Haptics)
   const [restTotalSec, setRestTotalSec] = useState<number>(90);
@@ -262,8 +263,8 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
     }
   }, [workouts, setWorkouts]);
 
-  const getHistoricalData = (exerciseName: string) => {
-    const history: { date: string; sets: ExerciseSet[] }[] = [];
+  const getHistoricalData = (exerciseName: string, limit = 10) => {
+    const history: { date: string; sets: ExerciseSet[]; remark?: string }[] = [];
     const sortedWorkouts = [...workouts].sort(
       (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
     );
@@ -278,9 +279,10 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
         history.push({
           date: `${d.getMonth() + 1}/${d.getDate()}`,
           sets: ex.setsData,
+          remark: ex.remark?.trim() || undefined,
         });
       }
-      if (history.length >= 3) break;
+      if (history.length >= limit) break;
     }
     return history;
   };
@@ -1949,21 +1951,55 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
                                 );
                               })}
 
-                              {hist.length > 1 && (
-                                <p className="font-mono text-[10px] text-[#78716C] pt-1 truncate">
-                                  更早紀錄：
-                                  {hist
-                                    .slice(1)
-                                    .map(
-                                      (h) =>
-                                        `${h.date} (${h.sets
-                                          .slice(0, 3)
-                                          .map((s) => `${s.weight}×${s.reps}`)
-                                          .join(', ')})`
-                                    )
-                                    .join(' · ')}
-                                </p>
-                              )}
+                              {hist.length > 1 && (() => {
+                                const older = hist.slice(1);
+                                const isExpanded = Boolean(expandedHistoryIds[ex.id]);
+                                const shownOlder = isExpanded ? older : older.slice(0, 3);
+                                const hasMore = older.length > 3;
+
+                                return (
+                                  <div className="pt-1.5 mt-1 border-t border-dashed border-[#DCDAD2] space-y-1">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-mono text-[10px] text-[#78716C]">
+                                        更早紀錄（顯示 {shownOlder.length}/{older.length} 次）
+                                      </span>
+                                      {hasMore && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            hapticLight();
+                                            setExpandedHistoryIds((prev) => ({
+                                              ...prev,
+                                              [ex.id]: !prev[ex.id],
+                                            }));
+                                          }}
+                                          className="font-mono text-[10px] font-semibold text-[#171717] underline shrink-0"
+                                        >
+                                          {isExpanded ? '收起' : `展開全部 ${older.length} 次`}
+                                        </button>
+                                      )}
+                                    </div>
+                                    <div className="space-y-0.5">
+                                      {shownOlder.map((h, hIdx) => (
+                                        <div
+                                          key={`${h.date}_${hIdx}`}
+                                          className="flex items-baseline gap-2 font-mono text-[10.5px] leading-snug text-[#57534E]"
+                                        >
+                                          <span className="text-[#78716C] shrink-0 w-9 tabular-nums">
+                                            {h.date}
+                                          </span>
+                                          <span className="flex-1 min-w-0 break-words">
+                                            {h.sets.map((s) => `${s.weight}×${s.reps}`).join(', ')}
+                                            {h.remark ? (
+                                              <span className="text-[#78716C]"> · {h.remark}</span>
+                                            ) : null}
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                );
+                              })()}
                             </div>
                           ) : (
                             <div className="grid grid-cols-2 gap-2.5 pt-1">
