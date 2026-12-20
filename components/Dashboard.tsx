@@ -14,7 +14,7 @@ import {
   ReferenceLine,
   Cell,
 } from 'recharts';
-import { UserProfile, FoodLogEntry, WorkoutSession, WeightEntry, MacroPreset, DailyGoal, SleepEntry, DailyHealthActivity } from '../types';
+import { UserProfile, FoodLogEntry, WorkoutSession, WeightEntry, MacroPreset, DailyGoal, SleepEntry, DailyHealthActivity, FoodItem, MealType } from '../types';
 import {
   ChevronLeft,
   ChevronRight,
@@ -23,10 +23,15 @@ import {
   Trash2,
   ChevronDown,
 } from 'lucide-react';
+import { MealAdvisorModal } from './MealAdvisorModal';
+import { MealAdvisorContext, MealAdvisorOption } from '../services/aiNutrition';
+import { isNativeIos, hapticLight } from '../services/nativeIos';
 
 interface DashboardProps {
   profile: UserProfile;
   foodLogs: FoodLogEntry[];
+  setFoodLogs?: React.Dispatch<React.SetStateAction<FoodLogEntry[]>>;
+  favorites?: FoodItem[];
   workouts: WorkoutSession[];
   weightEntries: WeightEntry[];
   setWeightEntries: React.Dispatch<React.SetStateAction<WeightEntry[]>>;
@@ -40,6 +45,7 @@ interface DashboardProps {
   setSelectedDate: React.Dispatch<React.SetStateAction<string>>;
   healthActivity?: Record<string, DailyHealthActivity>;
   includeAppleHealthBurnInNet?: boolean;
+  onOpenSettings?: () => void;
 }
 
 const getLocalDateString = (date: Date | number) => {
@@ -55,6 +61,8 @@ const WEEKDAY_ZH = ['星期日', '星期一', '星期二', '星期三', '星期�
 export const Dashboard: React.FC<DashboardProps> = ({
   profile,
   foodLogs,
+  setFoodLogs,
+  favorites = [],
   workouts,
   weightEntries,
   setWeightEntries,
@@ -68,6 +76,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   setSelectedDate,
   healthActivity = {},
   includeAppleHealthBurnInNet = false,
+  onOpenSettings,
 }) => {
   const [showWeightInput, setShowWeightInput] = useState(false);
   const [showSleepInput, setShowSleepInput] = useState(false);
@@ -80,6 +89,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [aiAnalysis, setAiAnalysis] = useState<string | null>(null);
   const [aiSleepAnalysis, setAiSleepAnalysis] = useState<string | null>(null);
   const [showPresetQuickSelect, setShowPresetQuickSelect] = useState(false);
+  const [showMealAdvisor, setShowMealAdvisor] = useState(false);
   const [homePane, setHomePane] = useState<'day' | 'week'>('day');
 
   const activeGoal = useMemo((): DailyGoal => {
@@ -513,6 +523,30 @@ export const Dashboard: React.FC<DashboardProps> = ({
             })}
           </div>
 
+          {/* Unobtrusive Cantonese AI Meal Advisor Entry Row */}
+          {setFoodLogs && (
+            <button
+              type="button"
+              onClick={() => {
+                hapticLight();
+                setShowMealAdvisor(true);
+              }}
+              className="w-full py-2.5 border-b border-[#DCDAD2] flex items-center justify-between gap-2 text-left group hover:bg-[#ECEBE4]/50 transition-colors"
+            >
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-[#171717]">今日食咩好（AI 飲食顧問）</p>
+                <p className="text-[11px] text-[#57534E] mt-0.5 truncate">
+                  {remainingCalories >= 0
+                    ? `根據剩餘 ${remainingCalories} kcal · 蛋白 ${Math.max(0, Math.round(activeGoal.protein - dailyTotals.protein))}g 同行程畀 3 個選擇`
+                    : '已達今日熱量上限，可問 AI 低卡穩陣配搭'}
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded bg-[#171717] text-[#F5F5F1] text-xs font-semibold shrink-0 group-hover:bg-[#2E2E2B]">
+                問食咩 →
+              </span>
+            </button>
+          )}
+
           {/* Daily Check-In & Training Ledger Rows */}
           <div className="divide-y divide-[#DCDAD2] border-b border-[#DCDAD2]">
             <div className="py-2.5 flex items-center justify-between gap-2">
@@ -590,6 +624,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       ]
                         .filter(Boolean)
                         .join(' · ')
+                    : isNativeIos()
+                    ? '未同步當日活動（可於設定連接 Apple Health）'
                     : '未同步當日活動（可於設定啟用捷徑背景同步）'}
                 </p>
               </div>
@@ -982,6 +1018,76 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
         </div>
       )}
+
+      {/* Free-Form Cantonese AI Meal Advisor Modal */}
+      {showMealAdvisor && setFoodLogs && (() => {
+        const now = new Date();
+        const hour = now.getHours();
+        const suggestedMealType: MealType =
+          hour < 11 ? 'Breakfast' : hour < 15 ? 'Lunch' : hour < 18 ? 'Snack' : 'Dinner';
+        const localTimeLabel = `${String(now.getHours()).padStart(2, '0')}:${String(
+          now.getMinutes()
+        ).padStart(2, '0')}`;
+        const advisorContext: MealAdvisorContext = {
+          dateLabel,
+          localTimeLabel,
+          suggestedMealType,
+          remainingCalories,
+          remainingProtein: Math.round((activeGoal.protein - dailyTotals.protein) * 10) / 10,
+          remainingCarbs: Math.round((activeGoal.carbs - dailyTotals.carbs) * 10) / 10,
+          remainingFats: Math.round((activeGoal.fats - dailyTotals.fats) * 10) / 10,
+          goalCalories: Math.round(activeGoal.calories),
+          goalProtein: Math.round(activeGoal.protein),
+          goalCarbs: Math.round(activeGoal.carbs),
+          goalFats: Math.round(activeGoal.fats),
+          eatenMealsSummary: dayLogs.map((l) => {
+            const mult = l.loggedAmount / (l.baseAmount || 100);
+            return `${l.name} (${Math.round(l.calories * mult)}kcal)`;
+          }),
+          todayWorkouts: todaySessions.map((s) => s.name),
+          favoriteNames: favorites.map((f) => f.name).filter(Boolean).slice(0, 10),
+          sleepHours: daySleepEntry?.hours,
+          currentWeight: shownWeight?.weight ?? profile.weight,
+          targetWeight: profile.targetWeight,
+        };
+
+        const handleLogSuggestedMeal = (option: MealAdvisorOption, mealType: MealType) => {
+          const isTodaySelected = selectedDate === getLocalDateString(new Date());
+          const [y, m, d] = selectedDate.split('-').map(Number);
+          const timestamp = isTodaySelected
+            ? Date.now()
+            : new Date(y, (m || 1) - 1, d || 1, 12, 0, 0).getTime();
+          const uid = `ai_adv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+          const newEntry: FoodLogEntry & { logInstanceId: string } = {
+            id: uid,
+            logInstanceId: `${uid}_${Math.random().toString(36).slice(2, 6)}`,
+            name: option.name,
+            calories: Math.max(0, Math.round(option.calories)),
+            protein: Math.max(0, Math.round(option.protein * 10) / 10),
+            carbs: Math.max(0, Math.round(option.carbs * 10) / 10),
+            fats: Math.max(0, Math.round(option.fats * 10) / 10),
+            isFavorite: false,
+            category: 'AI Advisor',
+            baseAmount: 1,
+            loggedAmount: 1,
+            unit: 'serving',
+            mealType,
+            timestamp,
+          };
+          setFoodLogs((prev) => [...prev, newEntry]);
+        };
+
+        return (
+          <MealAdvisorModal
+            isOpen={showMealAdvisor}
+            onClose={() => setShowMealAdvisor(false)}
+            selectedDate={selectedDate}
+            context={advisorContext}
+            onLogMeal={handleLogSuggestedMeal}
+            onOpenSettings={onOpenSettings}
+          />
+        );
+      })()}
     </div>
   );
 };

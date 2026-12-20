@@ -782,11 +782,11 @@ const App: React.FC = () => {
 
   const renderContent = () => {
     switch (activeTab) {
-      case 'dashboard': return <Dashboard {...commonProps} includeAppleHealthBurnInNet={Boolean(appSettings?.includeAppleHealthBurnInNet)} />;
+      case 'dashboard': return <Dashboard {...commonProps} setFoodLogs={setFoodLogs} favorites={favorites} includeAppleHealthBurnInNet={Boolean(appSettings?.includeAppleHealthBurnInNet)} onOpenSettings={() => setActiveTab('profile')} />;
       case 'nutrition': return <NutritionTracker foodLogs={foodLogs} setFoodLogs={setFoodLogs} profile={profile} dailyGoals={dailyGoals} favorites={favorites} setFavorites={setFavorites} selectedDate={selectedDate} setSelectedDate={setSelectedDate} />;
       case 'workouts': return <WorkoutTracker workouts={workouts} setWorkouts={setWorkouts} templates={workoutTemplates} setTemplates={setWorkoutTemplates} profile={profile} selectedDate={selectedDate} setSelectedDate={setSelectedDate} customExercises={customExercises} setCustomExercises={setCustomExercises} appSettings={appSettings} setAppSettings={setAppSettings} pendingTemplateEdit={pendingTemplateEdit} onPendingTemplateHandled={() => setPendingTemplateEdit(null)} onTemplateEditorClosed={() => setActiveTab('profile')} />;
       case 'profile': return <ProfileSettings {...commonProps} workoutTemplates={workoutTemplates} setPresets={setMacroPresets} setFoodLogs={setFoodLogs} setFavorites={setFavorites} setWorkouts={setWorkouts} setWorkoutTemplates={setWorkoutTemplates} onLinkFile={linkLocalFile} isLinked={isLinked} appSettings={appSettings} setAppSettings={setAppSettings} customExercises={customExercises} setCustomExercises={setCustomExercises} onEditTemplate={(id) => { setPendingTemplateEdit(id); setActiveTab('workouts'); }} cloudConfig={cloudConfig} onUpdateCloudConfig={updateCloudConfig} cloudMeta={cloudMeta} cloudSyncState={cloudSyncState} cloudMessage={cloudMessage} onCloudPush={() => handleCloudPush(false)} onCloudPull={(mode) => handleCloudPull(mode, false)} onCheckCloud={() => checkCloudStatus(false)} appleHealthSyncState={appleHealthSyncState} appleHealthMessage={appleHealthMessage} onSyncAppleHealth={() => handleSyncAppleHealth(true)} />;
-      default: return <Dashboard {...commonProps} includeAppleHealthBurnInNet={Boolean(appSettings?.includeAppleHealthBurnInNet)} />;
+      default: return <Dashboard {...commonProps} setFoodLogs={setFoodLogs} favorites={favorites} includeAppleHealthBurnInNet={Boolean(appSettings?.includeAppleHealthBurnInNet)} onOpenSettings={() => setActiveTab('profile')} />;
     }
   };
 

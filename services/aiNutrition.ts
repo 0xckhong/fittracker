@@ -4,7 +4,7 @@
  * with zero Netlify dependency and automatic fallback to $0 free vision/text models.
  */
 
-import { AtlasMuscleId, MachineLoadType } from '../types';
+import { AtlasMuscleId, MachineLoadType, MealType } from '../types';
 
 export type AiModelTier = 'auto' | 'free';
 
@@ -263,13 +263,22 @@ interface WaveResult {
   failures?: string[];
 }
 
+interface OpenRouterCallOptions {
+  requireNonZeroMacros?: boolean;
+  maxTokens?: number;
+  temperature?: number;
+  timeoutMs?: number;
+}
+
 async function attemptSingleModel(
   key: string,
   model: string,
   messages: any[],
   perModelTimeoutMs: number,
   outerSignal: AbortSignal,
-  requireNonZeroMacros: boolean
+  requireNonZeroMacros: boolean,
+  maxTokens = 512,
+  temperature = 0.2
 ): Promise<SingleAttemptResult> {
   if (outerSignal.aborted) {
     return { ok: false, reason: `${model}: timeout` };
@@ -293,8 +302,8 @@ async function attemptSingleModel(
         body: JSON.stringify({
           model,
           messages,
-          temperature: 0.2,
-          max_tokens: disableReasoning ? 512 : 1536,
+          temperature,
+          max_tokens: disableReasoning ? maxTokens : Math.max(1536, maxTokens),
           ...(disableReasoning ? { reasoning: { enabled: false } } : {}),
         }),
         signal: localController.signal,
@@ -354,7 +363,9 @@ async function raceModelWave(
   messages: any[],
   perModelTimeoutMs: number,
   outerSignal: AbortSignal,
-  requireNonZeroMacros: boolean
+  requireNonZeroMacros: boolean,
+  maxTokens = 512,
+  temperature = 0.2
 ): Promise<WaveResult> {
   const waveController = new AbortController();
   const onOuterAbort = () => waveController.abort();
@@ -380,7 +391,9 @@ async function raceModelWave(
         messages,
         perModelTimeoutMs,
         waveController.signal,
-        requireNonZeroMacros
+        requireNonZeroMacros,
+        maxTokens,
+        temperature
       ).then((res) => {
         if (settled) return;
         if (res.ok) {
@@ -406,7 +419,8 @@ async function callOpenRouter(
   messages: any[],
   signal: AbortSignal,
   tier?: AiModelTier,
-  kind: 'text' | 'vision' = 'text'
+  kind: 'text' | 'vision' = 'text',
+  opts?: OpenRouterCallOptions
 ): Promise<{ raw: any; modelUsed: string }> {
   const key = apiKey.trim();
   if (!key) {
@@ -414,8 +428,12 @@ async function callOpenRouter(
   }
 
   const activeTier = tier || readAiModelTier();
-  const perModelTimeoutMs = kind === 'vision' ? 15000 : 12000;
-  const requireNonZeroMacros = kind === 'text' && !messages.some((m) => String(m?.content || '').includes('MACHINE_SCHEMA'));
+  const perModelTimeoutMs = opts?.timeoutMs ?? (kind === 'vision' ? 15000 : 12000);
+  const maxTokens = opts?.maxTokens ?? 512;
+  const temperature = opts?.temperature ?? 0.2;
+  const requireNonZeroMacros =
+    opts?.requireNonZeroMacros ??
+    (kind === 'text' && !messages.some((m) => String(m?.content || '').includes('MACHINE_SCHEMA')));
   const failures: string[] = [];
 
   // 1) Try fast paid Flash models first if in 'auto' mode and account isn't known $0 credit
@@ -433,7 +451,9 @@ async function callOpenRouter(
         messages,
         perModelTimeoutMs,
         signal,
-        requireNonZeroMacros
+        requireNonZeroMacros,
+        maxTokens,
+        temperature
       );
       if (res.ok) {
         paidZeroCreditCache = null;
@@ -460,7 +480,9 @@ async function callOpenRouter(
       messages,
       perModelTimeoutMs,
       signal,
-      requireNonZeroMacros
+      requireNonZeroMacros,
+      maxTokens,
+      temperature
     );
     if (waveRes.ok) {
       return { raw: waveRes.raw, modelUsed: waveRes.modelUsed };
@@ -791,6 +813,214 @@ export async function identifyGymMachineFromText(
       muscle: normalizeMuscleId(raw?.muscle),
       unilateral: Boolean(raw?.unilateral),
       tip: String(raw?.tip || '').trim(),
+      modelUsed: shortModel,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* =====================================================================
+ * Cantonese Free-Form AI Meal Advisor (飲食決策顧問)
+ * ===================================================================== */
+
+export interface MealAdvisorContext {
+  dateLabel: string;
+  localTimeLabel: string;
+  suggestedMealType: MealType;
+  remainingCalories: number;
+  remainingProtein: number;
+  remainingCarbs: number;
+  remainingFats: number;
+  goalCalories: number;
+  goalProtein: number;
+  goalCarbs: number;
+  goalFats: number;
+  eatenMealsSummary: string[];
+  todayWorkouts: string[];
+  favoriteNames: string[];
+  sleepHours?: number;
+  currentWeight?: number;
+  targetWeight?: number;
+}
+
+export interface MealAdvisorOption {
+  name: string;
+  restaurantTip: string;
+  reason: string;
+  mealType: MealType;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fats: number;
+}
+
+export interface MealAdvisorResult {
+  summary: string;
+  options: MealAdvisorOption[];
+  modelUsed: string;
+}
+
+export interface MealAdvisorTurn {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+const VALID_MEAL_TYPES = new Set<MealType>(['Breakfast', 'Lunch', 'Dinner', 'Snack']);
+
+function normalizeMealType(raw: unknown, fallback: MealType): MealType {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'breakfast' || s.includes('早')) return 'Breakfast';
+  if (s === 'lunch' || s.includes('午')) return 'Lunch';
+  if (s === 'dinner' || s.includes('晚')) return 'Dinner';
+  if (s === 'snack' || s.includes('小食') || s.includes('宵夜') || s.includes('茶')) return 'Snack';
+  if (VALID_MEAL_TYPES.has(raw as MealType)) return raw as MealType;
+  return fallback;
+}
+
+function buildMealAdvisorPrompt(ctx: MealAdvisorContext): string {
+  const goalDirection =
+    ctx.currentWeight && ctx.targetWeight
+      ? ctx.targetWeight < ctx.currentWeight - 0.5
+        ? `減脂（現 ${ctx.currentWeight}kg → 目標 ${ctx.targetWeight}kg）`
+        : ctx.targetWeight > ctx.currentWeight + 0.5
+        ? `增肌（現 ${ctx.currentWeight}kg → 目標 ${ctx.targetWeight}kg）`
+        : `維持（${ctx.currentWeight}kg）`
+      : '一般體態管理';
+
+  const eatenText =
+    ctx.eatenMealsSummary.length > 0
+      ? ctx.eatenMealsSummary.slice(0, 10).join('、')
+      : '今日未記錄任何食物';
+  const workoutText =
+    ctx.todayWorkouts.length > 0
+      ? ctx.todayWorkouts.join('、')
+      : '未記錄訓練（可能係休息日，或者陣間先去操）';
+  const favText =
+    ctx.favoriteNames.length > 0
+      ? ctx.favoriteNames.slice(0, 8).join('、')
+      : '（未有常用收藏）';
+
+  return `MEAL_ADVISOR_SCHEMA
+你係一個專為香港健身人士而設嘅實用飲食顧問。請用自然、簡潔嘅香港廣東話（切忌書面腔、切忌大陸用語、唔好加 emoji）回答。
+
+【用戶今日真實狀態】
+- 日期與時間：${ctx.dateLabel} ${ctx.localTimeLabel}（預設餐別：${ctx.suggestedMealType}）
+- 目標方向：${goalDirection}
+- 每日總配額：${ctx.goalCalories} kcal｜P ${ctx.goalProtein}g｜C ${ctx.goalCarbs}g｜F ${ctx.goalFats}g
+- 仲剩配額：${ctx.remainingCalories} kcal｜P ${ctx.remainingProtein}g｜C ${ctx.remainingCarbs}g｜F ${ctx.remainingFats}g
+- 今日已食：${eatenText}
+- 今日訓練紀錄：${workoutText}
+- 睡眠時數：${ctx.sleepHours != null ? `${ctx.sleepHours} 小時` : '未記錄'}
+- 用戶常食收藏：${favText}
+
+【輸出要求】
+只返回一個純 JSON 物件（唔好有任何 markdown、解釋或額外文字），格式如下：
+{
+  "summary": "1-2句貼地策略建議（針對用戶講嘅場景＋剩餘配額，例如點樣分配碳水/脂肪、去邊類食肆最穩陣）",
+  "options": [
+    {
+      "name": "具體香港常見餐點組合名（例：雙拼瘦叉燒滑蛋飯）",
+      "restaurantTip": "實際落單微調（例：走皮、少飯、走甜汁、走甜凍檸茶）",
+      "reason": "1句解釋點解啱今日配額同場景",
+      "mealType": "Breakfast | Lunch | Dinner | Snack",
+      "calories": 620,
+      "protein": 42,
+      "carbs": 65,
+      "fats": 18
+    }
+  ]
+}
+規定：
+1. options 必須提供 3 個唔同風格／選擇嘅真實香港食肆、兩餸飯、茶餐廳、日韓快餐、便利店或自煮高蛋白組合（按用戶提問靈活調整，例如用戶話打邊爐/去康城/7-Eleven/唔想食飯/預算低）。
+2. calories / protein / carbs / fats 必須貼合香港真實份量，盡量令建議符合用戶剩餘配額（如今日仲要留配額畀晚餐聚餐，Lunch 就要明顯收窄脂肪同熱量）。
+3. 數字必須大於 0 且合理（protein*4 + carbs*4 + fats*9 約等於 calories）。
+4. 嚴格維持純 JSON，唔好加註解。`;
+}
+
+/**
+ * Ask the Cantonese free-form Meal Advisor for 3 concrete Hong Kong meal options
+ * aware of remaining calories/macros, eaten logs, training session, sleep, and favorites.
+ */
+export async function askMealAdvisor(
+  userQuery: string,
+  context: MealAdvisorContext,
+  history: MealAdvisorTurn[] = [],
+  apiKeyOverride?: string,
+  tierOverride?: AiModelTier
+): Promise<MealAdvisorResult> {
+  const key = (apiKeyOverride ?? readAiApiKey()).trim();
+  if (!key) throw new Error('KEY_REQUIRED');
+
+  const trimmedQuery = cleanNote(userQuery);
+  if (!trimmedQuery) throw new Error('請先輸入你今日嘅飲食情況或問題。');
+
+  const systemPrompt = buildMealAdvisorPrompt(context);
+  const messages: Array<{ role: string; content: string }> = [
+    { role: 'system', content: systemPrompt },
+  ];
+
+  // Include up to last 4 compact turns so follow-up tweaks ("唔想食雞，轉牛肉") work smoothly
+  const recentHistory = history.slice(-4);
+  for (const turn of recentHistory) {
+    if (!turn.text?.trim()) continue;
+    messages.push({
+      role: turn.role,
+      content: turn.text.trim().slice(0, 400),
+    });
+  }
+  messages.push({ role: 'user', content: trimmedQuery });
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 45000);
+  try {
+    const { raw, modelUsed } = await callOpenRouter(
+      key,
+      messages,
+      controller.signal,
+      tierOverride,
+      'text',
+      {
+        requireNonZeroMacros: false,
+        maxTokens: 1100,
+        temperature: 0.35,
+        timeoutMs: 18000,
+      }
+    );
+
+    const rawOptions: any[] = Array.isArray(raw?.options)
+      ? raw.options
+      : Array.isArray(raw?.suggestions)
+      ? raw.suggestions
+      : Array.isArray(raw?.meals)
+      ? raw.meals
+      : [];
+
+    const options: MealAdvisorOption[] = rawOptions
+      .slice(0, 4)
+      .map((item) => {
+        const m = macrosOf(item);
+        return {
+          name: String(item?.name || item?.title || '').trim(),
+          restaurantTip: String(item?.restaurantTip || item?.tip || item?.orderTip || '').trim(),
+          reason: String(item?.reason || item?.note || '').trim(),
+          mealType: normalizeMealType(item?.mealType, context.suggestedMealType),
+          calories: m.calories,
+          protein: m.protein,
+          carbs: m.carbs,
+          fats: m.fats,
+        };
+      })
+      .filter((o) => Boolean(o.name) && (o.calories > 0 || o.protein > 0 || o.carbs > 0 || o.fats > 0));
+
+    if (options.length === 0) {
+      throw new Error('AI 未能組成清晰餐單建議，請換個寫法再試一次。');
+    }
+
+    const shortModel = modelUsed.split('/').pop() || modelUsed;
+    return {
+      summary: String(raw?.summary || raw?.advice || '按你今日剩餘配額同情況，整理咗以下選擇：').trim(),
+      options: options.slice(0, 3),
       modelUsed: shortModel,
     };
   } finally {
