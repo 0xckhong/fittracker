@@ -14,7 +14,7 @@ import {
   ReferenceLine,
   Cell,
 } from 'recharts';
-import { UserProfile, FoodLogEntry, WorkoutSession, WeightEntry, MacroPreset, DailyGoal, SleepEntry, DailyHealthActivity, FoodItem, MealType } from '../types';
+import { UserProfile, FoodLogEntry, WorkoutSession, WeightEntry, MacroPreset, DailyGoal, SleepEntry, DailyHealthActivity, FoodItem, MealType, GoalCycleConfig, resolveEffectiveDailyGoal } from '../types';
 import {
   ChevronLeft,
   ChevronRight,
@@ -44,6 +44,7 @@ interface DashboardProps {
   selectedDate: string;
   setSelectedDate: React.Dispatch<React.SetStateAction<string>>;
   healthActivity?: Record<string, DailyHealthActivity>;
+  goalCycle?: GoalCycleConfig;
   includeAppleHealthBurnInNet?: boolean;
   onOpenSettings?: () => void;
 }
@@ -75,6 +76,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   selectedDate,
   setSelectedDate,
   healthActivity = {},
+  goalCycle,
   includeAppleHealthBurnInNet = false,
   onOpenSettings,
 }) => {
@@ -92,16 +94,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [showMealAdvisor, setShowMealAdvisor] = useState(false);
   const [homePane, setHomePane] = useState<'day' | 'week'>('day');
 
-  const activeGoal = useMemo((): DailyGoal => {
-    return (
-      dailyGoals[selectedDate] || {
-        calories: profile.goalCalories,
-        protein: profile.goalProtein,
-        carbs: profile.goalCarbs,
-        fats: profile.goalFats,
-      }
-    );
-  }, [dailyGoals, selectedDate, profile]);
+  const resolvedGoal = useMemo(
+    () => resolveEffectiveDailyGoal(selectedDate, profile, dailyGoals, workouts, goalCycle),
+    [selectedDate, profile, dailyGoals, workouts, goalCycle]
+  );
+  const activeGoal = resolvedGoal.goal;
 
   const changeDate = (days: number) => {
     const [y, m, d] = selectedDate.split('-').map(Number);
@@ -148,7 +145,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       const d = new Date(now);
       d.setDate(d.getDate() - i);
       const dateStr = getLocalDateString(d);
-      const dayGoal = dailyGoals[dateStr] || { calories: profile.goalCalories };
+      const dayGoal = resolveEffectiveDailyGoal(dateStr, profile, dailyGoals, workouts, goalCycle).goal;
       const dayFood = foodLogs.filter((f) => getLocalDateString(f.timestamp) === dateStr);
       const dayWorkouts = workouts.filter(
         (w) => getLocalDateString(new Date(w.date)) === dateStr && w.includeInNetCalories !== false
@@ -170,7 +167,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       });
     }
     return days;
-  }, [foodLogs, workouts, dailyGoals, profile, healthActivity, includeAppleHealthBurnInNet]);
+  }, [foodLogs, workouts, dailyGoals, profile, healthActivity, includeAppleHealthBurnInNet, goalCycle]);
 
   const activityChartData = useMemo(() => {
     const days = [];
@@ -431,6 +428,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-xs text-[#57534E]">今日剩餘熱量</span>
+                {resolvedGoal.source === 'cycle-training' && (
+                  <span className="font-mono text-[10px] px-1.5 py-0.5 bg-[#171717] text-[#F5F5F1] rounded-sm font-semibold">
+                    訓練日
+                  </span>
+                )}
+                {resolvedGoal.source === 'cycle-rest' && (
+                  <span className="font-mono text-[10px] px-1.5 py-0.5 bg-[#ECEBE4] border border-[#CFCBC0] rounded-sm text-[#57534E] font-medium">
+                    休息日
+                  </span>
+                )}
                 {isDailyOverride && (
                   <span className="font-mono text-[10px] px-1.5 py-0.5 bg-[#ECEBE4] border border-[#CFCBC0] rounded-sm text-[#171717]">
                     自訂日目標
@@ -452,7 +459,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
             </div>
 
-            {(presets.length > 0 || isDailyOverride) && (
+            {(presets.length > 0 || isDailyOverride || goalCycle?.enabled) && (
               <div className="relative">
                 <button
                   type="button"
@@ -470,8 +477,38 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         onClick={handleResetToProfileGoal}
                         className="w-full text-left px-2.5 py-1.5 rounded-sm bg-[#FDEBEC] text-[#9F2F2D] text-xs font-semibold"
                       >
-                        還原預設目標
+                        {goalCycle?.enabled ? '跟隨循環自動判定' : '還原預設目標'}
                       </button>
+                    )}
+                    {goalCycle?.enabled && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDailyGoals((prev) => ({ ...prev, [selectedDate]: { ...goalCycle.trainingGoal } }));
+                            setShowPresetQuickSelect(false);
+                          }}
+                          className="w-full text-left px-2.5 py-1.5 rounded-sm hover:bg-[#ECEBE4] flex items-center justify-between text-xs"
+                        >
+                          <span className="font-semibold text-[#171717]">強制套用訓練日</span>
+                          <span className="font-mono text-[#57534E] shrink-0">
+                            {goalCycle.trainingGoal.calories}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDailyGoals((prev) => ({ ...prev, [selectedDate]: { ...goalCycle.restGoal } }));
+                            setShowPresetQuickSelect(false);
+                          }}
+                          className="w-full text-left px-2.5 py-1.5 rounded-sm hover:bg-[#ECEBE4] flex items-center justify-between text-xs border-b border-[#DCDAD2] pb-1.5"
+                        >
+                          <span className="font-semibold text-[#57534E]">強制套用休息日</span>
+                          <span className="font-mono text-[#57534E] shrink-0">
+                            {goalCycle.restGoal.calories}
+                          </span>
+                        </button>
+                      </>
                     )}
                     {presets.map((p) => (
                       <button

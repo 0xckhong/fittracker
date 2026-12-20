@@ -25,6 +25,8 @@ import {
   AppSettings,
   CustomExercise,
   DailyHealthActivity,
+  GoalCycleConfig,
+  buildDefaultGoalCycle,
   withoutClientApiKey,
   mergeGymPrefs,
 } from '../types';
@@ -284,6 +286,46 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
     'balanced'
   );
   const [showSmartWizard, setShowSmartWizard] = useState(false);
+  const goalCycle: GoalCycleConfig = useMemo(
+    () => appSettings?.goalCycle || buildDefaultGoalCycle(localProfile),
+    [appSettings?.goalCycle, localProfile]
+  );
+
+  const updateGoalCycle = (updater: (prev: GoalCycleConfig) => GoalCycleConfig) => {
+    setAppSettings?.((prev) => {
+      const current = prev?.goalCycle || buildDefaultGoalCycle(localProfile);
+      return {
+        ...(prev || {}),
+        goalCycle: updater(current),
+      };
+    });
+  };
+
+  const handleCycleMacroChange = (
+    dayKind: 'trainingGoal' | 'restGoal',
+    field: 'calories' | 'protein' | 'carbs' | 'fats',
+    raw: string
+  ) => {
+    const val = Math.max(0, Number(raw) || 0);
+    updateGoalCycle((prev) => {
+      const cur = prev[dayKind];
+      if (field === 'calories') {
+        return { ...prev, [dayKind]: { ...cur, calories: Math.round(val) } };
+      }
+      const nextP = field === 'protein' ? val : cur.protein;
+      const nextC = field === 'carbs' ? val : cur.carbs;
+      const nextF = field === 'fats' ? val : cur.fats;
+      return {
+        ...prev,
+        [dayKind]: {
+          protein: nextP,
+          carbs: nextC,
+          fats: nextF,
+          calories: Math.round(nextP * 4 + nextC * 4 + nextF * 9),
+        },
+      };
+    });
+  };
   const [confirmClearAllStep, setConfirmClearAllStep] = useState<0 | 1>(0);
   const [clearAllDoneMsg, setClearAllDoneMsg] = useState<string | null>(null);
   const nativeIos = isNativeIos();
@@ -2527,6 +2569,230 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                 />
               </div>
             </div>
+          </section>
+
+          {/* Calorie / Carb Cycling (Training Days vs Rest Days) */}
+          <section className="border border-[#CFCBC0] bg-[#FAF9F6] rounded p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#DCDAD2]">
+              <div>
+                <h2 className="text-xs font-bold text-[#171717]">
+                  訓練日／休息日配額循環（Cycling）
+                </h2>
+                <p className="text-[11px] text-[#78716C] mt-0.5">
+                  訓練日多碳多熱量、休息日自動調低配額
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  hapticLight();
+                  updateGoalCycle((prev) => ({ ...prev, enabled: !prev.enabled }));
+                }}
+                className={`w-10 h-5 rounded-sm border transition-colors relative shrink-0 ${
+                  goalCycle.enabled
+                    ? 'bg-[#171717] border-[#171717]'
+                    : 'bg-[#ECEBE4] border-[#CFCBC0]'
+                }`}
+                aria-label="啟用訓練日與休息日循環配額"
+              >
+                <span
+                  className={`block w-3.5 h-3.5 rounded-sm transition-transform ${
+                    goalCycle.enabled
+                      ? 'bg-[#F5F5F1] translate-x-5'
+                      : 'bg-[#57534E] translate-x-0.5'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {goalCycle.enabled && (() => {
+              const trainCount = goalCycle.trainingWeekdays.length;
+              const restCount = Math.max(0, 7 - trainCount);
+              const weeklyAvg = Math.round(
+                (trainCount * goalCycle.trainingGoal.calories +
+                  restCount * goalCycle.restGoal.calories) /
+                  7
+              );
+
+              return (
+                <div className="space-y-3">
+                  {/* Weekday Schedule Picker (Mon -> Sun) */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] text-[#57534E]">
+                        預設每週訓練日（黑底 = 訓練日）
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          hapticLight();
+                          const fresh = buildDefaultGoalCycle(localProfile);
+                          updateGoalCycle((prev) => ({
+                            ...prev,
+                            trainingGoal: fresh.trainingGoal,
+                            restGoal: fresh.restGoal,
+                          }));
+                        }}
+                        className="font-mono text-[10px] text-[#171717] underline shrink-0"
+                      >
+                        按預設目標重算 ±50g 碳水
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-7 gap-1">
+                      {(
+                        [
+                          [1, '一'],
+                          [2, '二'],
+                          [3, '三'],
+                          [4, '四'],
+                          [5, '五'],
+                          [6, '六'],
+                          [0, '日'],
+                        ] as const
+                      ).map(([dayNum, label]) => {
+                        const isTrain = goalCycle.trainingWeekdays.includes(dayNum);
+                        return (
+                          <button
+                            key={dayNum}
+                            type="button"
+                            onClick={() => {
+                              hapticLight();
+                              updateGoalCycle((prev) => ({
+                                ...prev,
+                                trainingWeekdays: isTrain
+                                  ? prev.trainingWeekdays.filter((d) => d !== dayNum)
+                                  : [...prev.trainingWeekdays, dayNum],
+                              }));
+                            }}
+                            className={`py-1.5 rounded border text-xs font-semibold transition-colors ${
+                              isTrain
+                                ? 'bg-[#171717] text-[#F5F5F1] border-[#171717]'
+                                : 'bg-[#F5F5F1] text-[#78716C] border-[#CFCBC0]'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Auto-detect logged workout toggle */}
+                  <div className="flex items-center justify-between gap-2 py-1.5 border-y border-[#DCDAD2]">
+                    <div>
+                      <p className="text-xs font-semibold text-[#171717]">
+                        有訓練紀錄自動轉為訓練日
+                      </p>
+                      <p className="text-[11px] text-[#78716C]">
+                        即使原本係休息日，只要當日有記訓練即自動提高配額
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticLight();
+                        updateGoalCycle((prev) => ({
+                          ...prev,
+                          autoDetectWorkout: prev.autoDetectWorkout === false,
+                        }));
+                      }}
+                      className={`w-10 h-5 rounded-sm border transition-colors relative shrink-0 ${
+                        goalCycle.autoDetectWorkout !== false
+                          ? 'bg-[#171717] border-[#171717]'
+                          : 'bg-[#ECEBE4] border-[#CFCBC0]'
+                      }`}
+                      aria-label="當日有訓練自動套用訓練日配額"
+                    >
+                      <span
+                        className={`block w-3.5 h-3.5 rounded-sm transition-transform ${
+                          goalCycle.autoDetectWorkout !== false
+                            ? 'bg-[#F5F5F1] translate-x-5'
+                            : 'bg-[#57534E] translate-x-0.5'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {/* Training Day Macros */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[11px] font-bold text-[#171717]">
+                        訓練日配額（高）
+                      </span>
+                      <span className="font-mono text-[10px] text-[#78716C]">每週 {trainCount} 日</span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-2">
+                      {(
+                        [
+                          ['calories', 'kcal'],
+                          ['protein', '蛋白 P'],
+                          ['carbs', '碳水 C'],
+                          ['fats', '脂肪 F'],
+                        ] as const
+                      ).map(([field, label]) => (
+                        <div key={`tr_${field}`}>
+                          <label className="block font-mono text-[10px] text-[#57534E] mb-0.5">
+                            {label}
+                          </label>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            value={goalCycle.trainingGoal[field] || ''}
+                            onFocus={(e) => e.target.select()}
+                            onChange={(e) =>
+                              handleCycleMacroChange('trainingGoal', field, e.target.value)
+                            }
+                            className="w-full py-1 px-1.5 border-b border-[#171717] bg-[#F5F5F1] font-mono font-bold text-sm text-center outline-none rounded-none"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Rest Day Macros */}
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[11px] font-bold text-[#57534E]">
+                        休息日配額（低）
+                      </span>
+                      <span className="font-mono text-[10px] text-[#78716C]">每週 {restCount} 日</span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-2">
+                      {(
+                        [
+                          ['calories', 'kcal'],
+                          ['protein', '蛋白 P'],
+                          ['carbs', '碳水 C'],
+                          ['fats', '脂肪 F'],
+                        ] as const
+                      ).map(([field, label]) => (
+                        <div key={`rs_${field}`}>
+                          <label className="block font-mono text-[10px] text-[#57534E] mb-0.5">
+                            {label}
+                          </label>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            value={goalCycle.restGoal[field] || ''}
+                            onFocus={(e) => e.target.select()}
+                            onChange={(e) =>
+                              handleCycleMacroChange('restGoal', field, e.target.value)
+                            }
+                            className="w-full py-1 px-1.5 border-b border-[#CFCBC0] focus:border-[#171717] bg-[#F5F5F1] font-mono font-bold text-sm text-center outline-none rounded-none"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Weekly Average Summary */}
+                  <p className="font-mono text-[11px] text-[#57534E] bg-[#ECEBE4] px-2.5 py-1.5 rounded-sm">
+                    每週 {trainCount} 練 {restCount} 休 · 週均約{' '}
+                    <b className="text-[#171717]">{weeklyAvg.toLocaleString()} kcal/日</b>
+                  </p>
+                </div>
+              );
+            })()}
           </section>
 
           {/* Biometrics & TDEE */}

@@ -29,7 +29,7 @@ import {
   History as HistoryIcon,
   Sparkles
 } from 'lucide-react';
-import { FoodLogEntry, FoodItem, UserProfile, MealType, DailyGoal } from '../types';
+import { FoodLogEntry, FoodItem, UserProfile, MealType, DailyGoal, WorkoutSession, GoalCycleConfig, resolveEffectiveDailyGoal } from '../types';
 import {
   estimateFromPhoto,
   lookupNutritionLabel,
@@ -60,6 +60,8 @@ interface NutritionTrackerProps {
   setFoodLogs: React.Dispatch<React.SetStateAction<FoodLogEntry[]>>;
   profile: UserProfile;
   dailyGoals?: Record<string, DailyGoal>;
+  workouts?: WorkoutSession[];
+  goalCycle?: GoalCycleConfig;
   favorites: FoodItem[];
   setFavorites: React.Dispatch<React.SetStateAction<FoodItem[]>>;
   selectedDate: string;
@@ -640,7 +642,7 @@ const UnitSelector: React.FC<{ value: string; onChange: (val: string) => void }>
   );
 };
 
-export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, setFoodLogs, profile, dailyGoals = {}, favorites, setFavorites, selectedDate, setSelectedDate }) => {
+export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, setFoodLogs, profile, dailyGoals = {}, workouts = [], goalCycle, favorites, setFavorites, selectedDate, setSelectedDate }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchSource, setSearchSource] = useState<'Database' | 'History'>('Database');
@@ -731,16 +733,11 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
     );
   }, [dayLogs]);
 
-  const activeGoal = useMemo(
-    (): DailyGoal =>
-      dailyGoals[selectedDate] || {
-        calories: profile.goalCalories,
-        protein: profile.goalProtein,
-        carbs: profile.goalCarbs,
-        fats: profile.goalFats,
-      },
-    [dailyGoals, selectedDate, profile]
+  const resolvedGoal = useMemo(
+    () => resolveEffectiveDailyGoal(selectedDate, profile, dailyGoals, workouts, goalCycle),
+    [selectedDate, profile, dailyGoals, workouts, goalCycle]
   );
+  const activeGoal = resolvedGoal.goal;
 
   const remaining = useMemo(
     () => ({
@@ -1253,9 +1250,21 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
       {/* Compact Remaining Quota & Action Strip (shared top summary) */}
       <div className="py-2 border-b border-[#DCDAD2] flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
-          <span className="text-xs text-[#57534E]">
-            今日剩餘配額{profile.weight > 0 ? ` · ${profile.weight}kg` : ''}
-          </span>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-xs text-[#57534E]">
+              今日剩餘配額{profile.weight > 0 ? ` · ${profile.weight}kg` : ''}
+            </span>
+            {resolvedGoal.source === 'cycle-training' && (
+              <span className="font-mono text-[10px] px-1.5 py-0.5 bg-[#171717] text-[#F5F5F1] rounded-sm font-semibold">
+                訓練日
+              </span>
+            )}
+            {resolvedGoal.source === 'cycle-rest' && (
+              <span className="font-mono text-[10px] px-1.5 py-0.5 bg-[#ECEBE4] border border-[#CFCBC0] rounded-sm text-[#57534E]">
+                休息日
+              </span>
+            )}
+          </div>
           <div className="flex items-baseline gap-2 mt-0.5">
             <span
               className={`font-mono text-[28px] leading-none font-bold tracking-tight ${

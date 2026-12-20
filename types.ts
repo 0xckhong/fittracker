@@ -194,10 +194,107 @@ export interface GymPreferences {
   customMachines?: CustomGymMachine[];
 }
 
+export interface GoalCycleConfig {
+  enabled: boolean;
+  /** Weekdays scheduled as training days: 0 = Sun, 1 = Mon, ..., 6 = Sat */
+  trainingWeekdays: number[];
+  /** When true (default), logging any workout on a date automatically promotes that day to trainingGoal */
+  autoDetectWorkout?: boolean;
+  trainingGoal: DailyGoal;
+  restGoal: DailyGoal;
+}
+
 export interface AppSettings {
   preferredAiProvider?: 'gemini' | 'google_search';
   includeAppleHealthBurnInNet?: boolean;
   gymPrefs?: GymPreferences;
+  goalCycle?: GoalCycleConfig;
+}
+
+export interface ResolvedDailyGoal {
+  goal: DailyGoal;
+  source: 'override' | 'cycle-training' | 'cycle-rest' | 'default';
+  badgeLabel?: string;
+}
+
+function workoutLocalDateKey(rawDate: string): string {
+  const d = new Date(rawDate);
+  if (isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate()
+  ).padStart(2, '0')}`;
+}
+
+export function buildDefaultGoalCycle(profile: UserProfile): GoalCycleConfig {
+  const baseP = Math.max(0, Math.round(profile.goalProtein || 150));
+  const baseC = Math.max(0, Math.round(profile.goalCarbs || 220));
+  const baseF = Math.max(0, Math.round(profile.goalFats || 60));
+
+  const trainP = baseP;
+  const trainC = baseC + 50;
+  const trainF = baseF;
+  const trainKcal = Math.round(trainP * 4 + trainC * 4 + trainF * 9);
+
+  const restP = baseP;
+  const restC = Math.max(40, baseC - 50);
+  const restF = baseF;
+  const restKcal = Math.round(restP * 4 + restC * 4 + restF * 9);
+
+  return {
+    enabled: false,
+    trainingWeekdays: [1, 2, 4, 5], // Mon, Tue, Thu, Fri
+    autoDetectWorkout: true,
+    trainingGoal: { calories: trainKcal, protein: trainP, carbs: trainC, fats: trainF },
+    restGoal: { calories: restKcal, protein: restP, carbs: restC, fats: restF },
+  };
+}
+
+export function resolveEffectiveDailyGoal(
+  dateStr: string,
+  profile: UserProfile,
+  dailyGoals: Record<string, DailyGoal>,
+  workouts: WorkoutSession[] = [],
+  goalCycle?: GoalCycleConfig
+): ResolvedDailyGoal {
+  if (dailyGoals && dailyGoals[dateStr]) {
+    return {
+      goal: dailyGoals[dateStr],
+      source: 'override',
+      badgeLabel: '當日自訂',
+    };
+  }
+
+  if (goalCycle?.enabled) {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const weekday = new Date(y, (m || 1) - 1, d || 1).getDay();
+    const hasLoggedWorkout =
+      goalCycle.autoDetectWorkout !== false &&
+      workouts.some((w) => workoutLocalDateKey(w.date) === dateStr);
+    const isScheduledTraining = (goalCycle.trainingWeekdays || []).includes(weekday);
+
+    if (hasLoggedWorkout || isScheduledTraining) {
+      return {
+        goal: goalCycle.trainingGoal,
+        source: 'cycle-training',
+        badgeLabel: '訓練日',
+      };
+    }
+    return {
+      goal: goalCycle.restGoal,
+      source: 'cycle-rest',
+      badgeLabel: '休息日',
+    };
+  }
+
+  return {
+    goal: {
+      calories: profile.goalCalories,
+      protein: profile.goalProtein,
+      carbs: profile.goalCarbs,
+      fats: profile.goalFats,
+    },
+    source: 'default',
+  };
 }
 
 export function mergeGymPrefs(
