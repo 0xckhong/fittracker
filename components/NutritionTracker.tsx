@@ -1276,7 +1276,7 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
             className="px-2 py-1.5 rounded border border-[#CFCBC0] bg-[#FAF9F6] hover:border-[#171717] text-xs font-medium text-[#171717]"
             title="香港難計場合快填（飲宴、自助餐、打邊爐、飲茶、兩餸飯等）"
           >
-            飲宴快填
+            聚餐快填
           </button>
           <button
             type="button"
