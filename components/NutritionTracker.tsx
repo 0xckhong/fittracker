@@ -1250,7 +1250,7 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
       </div>
 
       {/* Compact Remaining Quota & Action Strip (shared top summary) */}
-      <div className="py-2 border-b border-[#DCDAD2] flex items-end justify-between gap-2">
+      <div className="py-2 border-b border-[#DCDAD2] flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
           <span className="text-xs text-[#57534E]">
             今日剩餘配額{profile.weight > 0 ? ` · ${profile.weight}kg` : ''}
@@ -1269,26 +1269,26 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
           <button
             type="button"
             onClick={() => openOccasionModal()}
-            className="px-2 py-1.5 rounded border border-[#CFCBC0] bg-[#FAF9F6] hover:border-[#171717] text-xs font-medium text-[#171717]"
-            title="香港難計場合快填（飲宴、自助餐、打邊爐、飲茶、兩餸飯等）"
+            className="px-2.5 py-1.5 rounded border border-[#CFCBC0] bg-[#FAF9F6] hover:border-[#171717] text-xs font-medium text-[#171717] whitespace-nowrap"
+            title="香港難計場合估算（飲宴、自助餐、打邊爐、飲茶、兩餸飯等）"
           >
-            聚餐快填
+            難計場合估算
           </button>
           <button
             type="button"
             onClick={openManual}
-            className="px-2 py-1.5 rounded border border-[#CFCBC0] bg-[#ECEBE4] text-xs font-medium text-[#171717]"
+            className="px-2.5 py-1.5 rounded border border-[#CFCBC0] bg-[#ECEBE4] text-xs font-medium text-[#171717] whitespace-nowrap"
           >
             手動
           </button>
           <button
             type="button"
             onClick={() => setPhotoOpen(true)}
-            className="px-2.5 py-1.5 rounded bg-[#171717] text-[#F5F5F1] text-xs font-medium flex items-center gap-1 active:scale-[0.98]"
+            className="px-2.5 py-1.5 rounded bg-[#171717] text-[#F5F5F1] text-xs font-medium flex items-center gap-1 active:scale-[0.98] whitespace-nowrap"
           >
             <Camera className="w-3.5 h-3.5" />
             <span>AI 影相</span>
