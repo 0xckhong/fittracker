@@ -948,7 +948,7 @@ const App: React.FC = () => {
             <div className="space-y-2">
               <button onClick={saveToBrowser} className="w-full px-3.5 py-2.5 bg-[#ECEBE4] hover:bg-[#E2E0D8] border border-[#CFCBC0] rounded text-xs font-semibold flex items-center justify-between">
                 <div className="text-left">
-                  <p>寫入瀏覽器資料庫</p>
+                  <p>寫入本機資料庫</p>
                   <p className="font-mono text-[11px] text-[#78716C] font-normal">IndexedDB 本機儲存</p>
                 </div>
                 <Database className="w-4 h-4 text-[#171717]" />

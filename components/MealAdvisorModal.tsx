@@ -8,7 +8,7 @@ import {
   MealAdvisorOption,
   MealAdvisorTurn,
 } from '../services/aiNutrition';
-import { hapticLight, hapticSuccess } from '../services/nativeIos';
+import { hapticLight, hapticSuccess, isNativeIos } from '../services/nativeIos';
 
 interface AdvisorExchange {
   id: string;
@@ -63,6 +63,7 @@ export const MealAdvisorModal: React.FC<MealAdvisorModalProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
 
   const hasApiKey = Boolean(readAiApiKey());
+  const nativeIos = isNativeIos();
 
   // Restore same-day thread from sessionStorage so checking Nutrition & reopening keeps suggestions
   useEffect(() => {
@@ -145,7 +146,9 @@ export const MealAdvisorModal: React.FC<MealAdvisorModalProps> = ({
     } catch (err: any) {
       const raw = String(err?.message || err);
       const friendly = raw.includes('KEY_REQUIRED')
-        ? '請先到「設定 → 01 AI 營養估算」貼入 OpenRouter API Key（sk-or-v1-...）。'
+        ? nativeIos
+          ? '請先到「設定 → 進階選項 → 個人 AI 服務 Key」貼入 API Key。'
+          : '請先到「設定 → 01 AI 營養估算」貼入 OpenRouter API Key（sk-or-v1-...）。'
         : raw.includes('INVALID_KEY')
         ? 'OpenRouter API Key 無效或已過期，請到「設定」檢查。'
         : raw;
@@ -278,9 +281,11 @@ export const MealAdvisorModal: React.FC<MealAdvisorModalProps> = ({
         <div ref={scrollRef} className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3 custom-scrollbar">
           {!hasApiKey && (
             <div className="p-3 border border-[#E6CFA8] bg-[#FBF3E4] rounded space-y-2 text-xs text-[#8A5A19]">
-              <p className="font-semibold">尚未設定 OpenRouter API Key</p>
+              <p className="font-semibold">尚未設定個人 AI Key（選填）</p>
               <p className="leading-relaxed">
-                AI 廣東話飲食顧問需要共用你喺「設定 → 01 AI 營養估算」貼入嘅免費或付費 OpenRouter Key（只需貼一次）。
+                {nativeIos
+                  ? '如要啟用廣東話飲食顧問，請先到「設定 → 進階選項」貼入個人 OpenRouter AI Key（只需設定一次）。'
+                  : 'AI 廣東話飲食顧問需要共用你喺「設定 → 01 AI 營養估算」貼入嘅免費或付費 OpenRouter Key（只需貼一次）。'}
               </p>
               {onOpenSettings && (
                 <button

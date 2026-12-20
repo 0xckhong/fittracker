@@ -47,7 +47,7 @@ import {
   HkOccasionPreset,
   OccasionLevel,
 } from '../hkOccasionPresets';
-import { hapticLight, hapticSuccess } from '../services/nativeIos';
+import { hapticLight, hapticSuccess, isNativeIos } from '../services/nativeIos';
 import { bytesToDataUrl, extractJpegPreview, sniffImageType, tiffJpegLocation } from '../photoPrepare.mjs';
 
 // Extend the entry to have a guaranteed unique ID for the specific log instance
@@ -678,7 +678,8 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
   const [isAiTextLoading, setIsAiTextLoading] = useState(false);
   const [labelHint, setLabelHint] = useState<LabelLookup | null>(null);
   const [gate, setGate] = useState(readFittrackerGate);
-  const [showKeyInput, setShowKeyInput] = useState(() => !readFittrackerGate());
+  const nativeIos = isNativeIos();
+  const [showKeyInput, setShowKeyInput] = useState(() => !isNativeIos() && !readFittrackerGate());
   const [quickMacros, setQuickMacros] = useState({ name: 'Quick macros', protein: 0, carbs: 0, fats: 0 });
   
   const scanInputRef = useRef<HTMLInputElement>(null);
@@ -1415,11 +1416,17 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
                 onClick={() => setShowKeyInput((v) => !v)}
                 className="text-xs font-medium underline text-[#57534E] hover:text-[#171717]"
               >
-                {showKeyInput ? '收起 Key' : gate.trim() ? '更改 Key' : '設定 OpenRouter Key'}
+                {showKeyInput
+                  ? '收起 Key'
+                  : gate.trim()
+                  ? '更改 Key'
+                  : nativeIos
+                  ? '設定 AI Key'
+                  : '設定 OpenRouter Key'}
               </button>
             </div>
 
-            {(!gate.trim() || showKeyInput) && (
+            {((!nativeIos && !gate.trim()) || showKeyInput) ? (
               <div className="space-y-1">
                 <input
                   type="password"
@@ -1444,7 +1451,11 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
                   開 Enable free endpoints
                 </p>
               </div>
-            )}
+            ) : nativeIos && !gate.trim() ? (
+              <p className="text-[11px] text-[#78716C] leading-snug">
+                進階選填：未設定 AI Key 仍可直接使用下方「難計場合估算」、香港食物庫及手動記錄；如需啟用 AI 估算，請按右上角「設定 AI Key」。
+              </p>
+            ) : null}
 
             <div className="flex gap-1.5">
               <input

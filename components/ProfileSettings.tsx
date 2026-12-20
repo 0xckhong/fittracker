@@ -285,6 +285,8 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   const [confirmClearAllStep, setConfirmClearAllStep] = useState<0 | 1>(0);
   const [clearAllDoneMsg, setClearAllDoneMsg] = useState<string | null>(null);
   const nativeIos = isNativeIos();
+  const supportsFilePicker = typeof window !== 'undefined' && 'showOpenFilePicker' in window;
+  const [showIosAdvanced, setShowIosAdvanced] = useState(false);
   const [showAdvancedGitHubSync, setShowAdvancedGitHubSync] = useState(
     () => !isNativeIos() || Boolean(cloudConfig?.token)
   );
@@ -810,7 +812,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
             設定
           </h1>
           <span className="font-mono text-[11px] text-[#57534E] whitespace-nowrap truncate">
-            Chun Q · {localProfile.height || '—'}cm · {localProfile.weight || '—'}kg
+            {localProfile.height || '—'}cm · {localProfile.weight || '—'}kg
           </span>
         </div>
 
@@ -822,7 +824,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
               setupPage === 'home' ? 'bg-[#171717] text-[#F5F5F1]' : 'text-[#57534E]'
             }`}
           >
-            同步與 AI
+            {nativeIos ? '連接與資料' : '同步與 AI'}
           </button>
           <button
             type="button"
@@ -878,8 +880,473 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
         </div>
       )}
 
-      {/* TAB 1: CLOUD SYNC, AI & BACKUPS */}
-      {setupPage === 'home' && (
+      {/* TAB 1: NATIVE iOS APP STORE LAYOUT (clean Apple-first order) vs WEB PWA LAYOUT (preserved intact) */}
+      {setupPage === 'home' && nativeIos && (
+        <div className="space-y-3">
+          {/* iOS 01 · Apple Health (HealthKit) */}
+          <section className="border border-[#CFCBC0] bg-[#FAF9F6] rounded p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#DCDAD2]">
+              <div className="flex items-baseline gap-2">
+                <span className="font-mono text-xs text-[#78716C]">01</span>
+                <h2 className="text-xs font-bold text-[#171717]">Apple Health 連動</h2>
+              </div>
+              <span
+                className={`font-mono text-[10px] px-1.5 py-0.5 rounded-sm border ${
+                  Object.keys(healthActivity).length > 0
+                    ? 'bg-[#EDF3EC] text-[#2E5A36] border-[#B8D4BC]'
+                    : 'bg-[#F5F5F1] text-[#78716C] border-[#DCDAD2]'
+                }`}
+              >
+                {Object.keys(healthActivity).length > 0
+                  ? `已同步 ${Object.keys(healthActivity).length} 日`
+                  : '未連接'}
+              </span>
+            </div>
+
+            <p className="text-xs text-[#57534E] leading-relaxed">
+              直接從本機 Apple Health 讀取最近 14 日的{' '}
+              <span className="font-semibold text-[#171717]">
+                體重、體脂、睡眠、步數、動態熱量及運動分鐘
+              </span>
+              ，資料只會保留在此 iPhone 內。
+            </p>
+
+            {Object.keys(healthActivity).length > 0 && (() => {
+              const latestKey = Object.keys(healthActivity).sort().slice(-1)[0];
+              const latestAct = healthActivity[latestKey];
+              return (
+                <p className="font-mono text-[11px] text-[#171717] bg-[#ECEBE4] px-2.5 py-1.5 rounded-sm">
+                  最新同步（{latestKey}）：
+                  {latestAct?.steps != null ? ` ${latestAct.steps.toLocaleString()} 步` : ''}
+                  {latestAct?.activeCalories != null ? ` · 動態 ${latestAct.activeCalories} kcal` : ''}
+                  {latestAct?.exerciseMinutes != null ? ` · 運動 ${latestAct.exerciseMinutes}m` : ''}
+                </p>
+              );
+            })()}
+
+            <button
+              type="button"
+              disabled={appleHealthSyncState === 'syncing'}
+              onClick={() => {
+                hapticLight();
+                onSyncAppleHealth?.();
+              }}
+              className="w-full py-2.5 px-3 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40"
+            >
+              {appleHealthSyncState === 'syncing' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>連接並同步 Apple Health</span>
+            </button>
+
+            {appleHealthMessage && (
+              <div
+                className={`px-2.5 py-2 rounded text-xs font-medium border leading-relaxed ${
+                  appleHealthSyncState === 'error'
+                    ? 'bg-[#FDEBEC] text-[#9F2F2D] border-[#E6B8B7]'
+                    : 'bg-[#EDF3EC] text-[#2E5A36] border-[#B8D4BC]'
+                }`}
+              >
+                {appleHealthMessage}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between py-1.5 border-t border-[#DCDAD2]">
+              <div>
+                <p className="text-xs font-semibold text-[#171717]">
+                  將活動熱量計入每日淨熱量
+                </p>
+                <p className="text-[11px] text-[#78716C]">
+                  如每日目標已包含運動量建議關閉，避免重覆計算
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setAppSettings?.((prev) => ({
+                    ...(prev || {}),
+                    includeAppleHealthBurnInNet: !prev?.includeAppleHealthBurnInNet,
+                  }))
+                }
+                className={`w-10 h-5 rounded-sm border transition-colors relative shrink-0 ${
+                  appSettings?.includeAppleHealthBurnInNet
+                    ? 'bg-[#171717] border-[#171717]'
+                    : 'bg-[#ECEBE4] border-[#CFCBC0]'
+                }`}
+                aria-label="Toggle Apple Health burn in net calories"
+              >
+                <span
+                  className={`block w-3.5 h-3.5 rounded-sm transition-transform ${
+                    appSettings?.includeAppleHealthBurnInNet
+                      ? 'bg-[#F5F5F1] translate-x-5'
+                      : 'bg-[#57534E] translate-x-0.5'
+                  }`}
+                />
+              </button>
+            </div>
+          </section>
+
+          {/* iOS 02 · Backup & Export (Files / iCloud Drive via Share Sheet) */}
+          <section className="border border-[#CFCBC0] bg-[#FAF9F6] rounded p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#DCDAD2]">
+              <div className="flex items-baseline gap-2">
+                <span className="font-mono text-xs text-[#78716C]">02</span>
+                <h2 className="text-xs font-bold text-[#171717]">備份與匯出（檔案 / iCloud）</h2>
+              </div>
+              <span className="font-mono text-[11px] text-[#78716C]">輕量 JSON (&lt;1MB)</span>
+            </div>
+
+            <p className="font-mono text-[11px] text-[#57534E] leading-relaxed">
+              本機紀錄：{foodLogs.length} 餐飲 · {workouts.length} 訓練 · {workoutTemplates.length}{' '}
+              訓練範本 · {presets.length} 營養範本 · {weightEntries.length} 體重 ·{' '}
+              {sleepEntries.length} 睡眠 · {Object.keys(healthActivity).length} 活動日
+            </p>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => handleImportClick('system')}
+                className="py-2 px-3 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold flex items-center justify-center gap-1.5"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>載入備份還原</span>
+              </button>
+              <button
+                type="button"
+                onClick={exportSystemBackup}
+                className="py-2 px-3 border border-[#CFCBC0] bg-[#ECEBE4] hover:border-[#171717] text-[#171717] rounded text-xs font-semibold flex items-center justify-center gap-1.5"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>備份至檔案 / iCloud</span>
+              </button>
+            </div>
+
+            <div className="pt-2 border-t border-[#DCDAD2] flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => appleHealthInputRef.current?.click()}
+                className="px-2.5 py-1 border border-[#CFCBC0] bg-[#F5F5F1] hover:border-[#171717] rounded text-[11px] font-medium text-[#171717]"
+              >
+                匯入 Apple Health 檔案 (XML/CSV)
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCsvMenu((v) => !v)}
+                className="px-2.5 py-1 border border-[#CFCBC0] bg-[#F5F5F1] hover:border-[#171717] rounded text-[11px] font-medium text-[#57534E]"
+              >
+                {showCsvMenu ? '收起 CSV 報表' : '匯出 CSV 報表'}
+              </button>
+            </div>
+
+            {showCsvMenu && (
+              <div className="grid grid-cols-2 gap-1.5 pt-1">
+                {(
+                  [
+                    ['nutrition', '飲食紀錄 CSV'],
+                    ['training', '訓練紀錄 CSV'],
+                    ['weight', '體重紀錄 CSV'],
+                    ['sleep', '睡眠紀錄 CSV'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => exportToCSV(key)}
+                    className="py-1.5 px-2 border border-[#CFCBC0] bg-[#F5F5F1] hover:border-[#171717] rounded text-[11px] font-mono text-[#171717]"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {appleImportMsg && (
+              <div className="px-2.5 py-2 rounded text-xs font-medium border bg-[#EDF3EC] text-[#2E5A36] border-[#B8D4BC]">
+                {appleImportMsg}
+              </div>
+            )}
+
+            {importStatus && (
+              <div
+                className={`px-2.5 py-2 rounded text-xs font-medium border ${
+                  importStatus.type === 'success'
+                    ? 'bg-[#EDF3EC] text-[#2E5A36] border-[#B8D4BC]'
+                    : 'bg-[#FDEBEC] text-[#9F2F2D] border-[#E6B8B7]'
+                }`}
+              >
+                {importStatus.message}
+              </div>
+            )}
+          </section>
+
+          {/* iOS 03 · Privacy & Data Deletion */}
+          <section className="border border-[#CFCBC0] bg-[#FAF9F6] rounded p-3 space-y-2.5">
+            <div className="flex items-center justify-between pb-1.5 border-b border-[#DCDAD2]">
+              <div className="flex items-baseline gap-2">
+                <span className="font-mono text-xs text-[#78716C]">03</span>
+                <h2 className="text-xs font-bold text-[#171717]">資料與私隱</h2>
+              </div>
+              <a
+                href="./privacy.html"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-mono text-[11px] text-[#57534E] underline hover:text-[#171717]"
+              >
+                私隱政策 ↗
+              </a>
+            </div>
+            <p className="text-[11px] text-[#57534E] leading-relaxed">
+              所有紀錄預設只儲存在你的 iPhone 本機，免登入、無廣告追蹤。如需重置 App，可於下方一次清空所有本機資料。
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {confirmClearAllStep === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClearAllDoneMsg(null);
+                    setConfirmClearAllStep(1);
+                  }}
+                  className="px-3 py-1.5 border border-[#E6B8B7] bg-[#FDEBEC] text-[#9F2F2D] rounded text-xs font-semibold"
+                >
+                  清除所有本機資料
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        setFoodLogs?.([]);
+                        setFavorites?.([]);
+                        setWorkouts?.([]);
+                        setWorkoutTemplates?.([]);
+                        setWeightEntries?.([]);
+                        setSleepEntries?.([]);
+                        setDailyGoals?.({});
+                        setHealthActivity?.({});
+                        setCustomExercises?.([]);
+                        const keysToClear = [
+                          'fitness_profile',
+                          'fitness_food_logs',
+                          'fitness_favorites',
+                          'fitness_workouts',
+                          'fitness_workout_templates',
+                          'fitness_macro_presets',
+                          'fitness_weight_entries',
+                          'fitness_sleep_entries',
+                          'fitness_daily_goals',
+                          'fitness_custom_exercises',
+                          'fitness_app_settings',
+                          'fitness_health_activity',
+                          'fitness_machine_photos',
+                          'fittracker_openrouter_key',
+                          'fittracker_openrouter_tier',
+                          'fittracker_gate',
+                          'fittracker_cloud_config',
+                        ];
+                        if (window.indexedDB) {
+                          const req = indexedDB.deleteDatabase('fitness_tracker_db');
+                          await new Promise<void>((resolve) => {
+                            req.onsuccess = () => resolve();
+                            req.onerror = () => resolve();
+                            req.onblocked = () => resolve();
+                          });
+                        }
+                        keysToClear.forEach((k) => {
+                          try {
+                            localStorage.removeItem(k);
+                          } catch {}
+                        });
+                        setConfirmClearAllStep(0);
+                        setClearAllDoneMsg('已清空所有本機資料，即將重新載入...');
+                        setTimeout(() => window.location.reload(), 600);
+                      } catch {
+                        setConfirmClearAllStep(0);
+                        setClearAllDoneMsg('清除失敗，請稍後再試。');
+                      }
+                    }}
+                    className="px-3 py-1.5 bg-[#9F2F2D] text-[#F5F5F1] rounded text-xs font-semibold"
+                  >
+                    確定永久刪除全部資料
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearAllStep(0)}
+                    className="px-2.5 py-1.5 border border-[#CFCBC0] bg-[#F5F5F1] text-[#57534E] rounded text-xs"
+                  >
+                    取消
+                  </button>
+                </>
+              )}
+            </div>
+            {clearAllDoneMsg && (
+              <p className="text-[11px] font-medium text-[#2E5A36]">{clearAllDoneMsg}</p>
+            )}
+          </section>
+
+          {/* iOS Advanced Accordion: Optional BYO AI Key & Optional GitHub Sync */}
+          <section className="border border-[#DCDAD2] bg-[#FAF9F6] rounded p-3 space-y-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                hapticLight();
+                setShowIosAdvanced((v) => !v);
+              }}
+              className="w-full flex items-center justify-between gap-2 text-left"
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#171717]">進階選項（自訂 AI Key / 跨裝置同步）</p>
+                <p className="text-[11px] text-[#78716C] mt-0.5 truncate">
+                  {aiKey.trim() ? '已連接個人 AI Key' : '一般使用無需設定，進階用戶選填'}
+                </p>
+              </div>
+              <span className="font-mono text-xs text-[#57534E] underline shrink-0">
+                {showIosAdvanced ? '收起' : '展開'}
+              </span>
+            </button>
+
+            {showIosAdvanced && (
+              <div className="space-y-3 pt-2.5 border-t border-[#DCDAD2]">
+                {/* Optional BYO AI Key */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#171717]">個人 AI 服務 Key（選填）</span>
+                    <span className="font-mono text-[10px] text-[#78716C]">僅存於此裝置</span>
+                  </div>
+                  <p className="text-[11px] text-[#57534E] leading-relaxed">
+                    輸入 OpenRouter API Key 後，即可啟用 AI 影相估營養、廣東話飲食顧問及 AI 影機認型號；不設定亦可正常使用所有紀錄與圖譜功能。
+                  </p>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      placeholder="貼入 sk-or-v1-..."
+                      value={aiKey}
+                      onChange={(e) => {
+                        setAiKey(e.target.value);
+                        saveAiApiKey(e.target.value);
+                      }}
+                      className="flex-1 min-w-0 px-2.5 py-1.5 bg-[#F5F5F1] border border-[#CFCBC0] focus:border-[#171717] rounded font-mono text-xs outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={!aiKey.trim() || isTestingAi}
+                      onClick={handleTestAiConnection}
+                      className="px-3 py-1.5 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold shrink-0 disabled:opacity-40 flex items-center gap-1"
+                    >
+                      {isTestingAi && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>{isTestingAi ? '測試中' : '測試'}</span>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAiTier('auto');
+                        saveAiModelTier('auto');
+                      }}
+                      className={`py-1.5 px-2 rounded text-xs font-medium border ${
+                        aiTier === 'auto'
+                          ? 'bg-[#171717] text-[#F5F5F1] border-[#171717]'
+                          : 'bg-[#F5F5F1] text-[#57534E] border-[#CFCBC0]'
+                      }`}
+                    >
+                      自動（優先高速模型）
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAiTier('free');
+                        saveAiModelTier('free');
+                      }}
+                      className={`py-1.5 px-2 rounded text-xs font-medium border ${
+                        aiTier === 'free'
+                          ? 'bg-[#171717] text-[#F5F5F1] border-[#171717]'
+                          : 'bg-[#F5F5F1] text-[#57534E] border-[#CFCBC0]'
+                      }`}
+                    >
+                      純免費模型（$0）
+                    </button>
+                  </div>
+                  {aiTestMsg && (
+                    <div
+                      className={`px-2.5 py-2 rounded text-xs font-medium border ${
+                        aiTestMsg.ok
+                          ? 'bg-[#EDF3EC] text-[#2E5A36] border-[#B8D4BC]'
+                          : 'bg-[#FDEBEC] text-[#9F2F2D] border-[#E6B8B7]'
+                      }`}
+                    >
+                      {aiTestMsg.text}
+                    </div>
+                  )}
+                </div>
+
+                {/* Optional GitHub Private Repo Sync */}
+                <div className="space-y-2 pt-2.5 border-t border-[#DCDAD2]">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#171717]">私人 GitHub 倉庫同步（選填）</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowAdvancedGitHubSync((v) => !v)}
+                      className="font-mono text-[11px] text-[#57534E] underline"
+                    >
+                      {showAdvancedGitHubSync ? '收起' : '設定'}
+                    </button>
+                  </div>
+                  {showAdvancedGitHubSync && (
+                    <div className="space-y-2">
+                      <input
+                        type="text"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        placeholder="username/fittracker-backup"
+                        value={cloudConfig?.repo ?? ''}
+                        onChange={(e) => onUpdateCloudConfig?.({ repo: e.target.value })}
+                        className="w-full px-2.5 py-1.5 bg-[#F5F5F1] border border-[#CFCBC0] focus:border-[#171717] rounded font-mono text-xs outline-none"
+                      />
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        placeholder="GitHub Fine-grained Token (github_pat_...)"
+                        value={cloudConfig?.token ?? ''}
+                        onChange={(e) => onUpdateCloudConfig?.({ token: e.target.value })}
+                        className="w-full px-2.5 py-1.5 bg-[#F5F5F1] border border-[#CFCBC0] focus:border-[#171717] rounded font-mono text-xs outline-none"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={!cloudConfig?.token || cloudSyncState === 'pushing' || cloudSyncState === 'pulling'}
+                          onClick={() => onCloudPush?.()}
+                          className="py-1.5 px-2.5 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold disabled:opacity-40"
+                        >
+                          {cloudSyncState === 'pushing' ? '上傳中...' : '上傳雲端'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!cloudConfig?.token || cloudSyncState === 'pushing' || cloudSyncState === 'pulling'}
+                          onClick={() => onCloudPull?.('merge')}
+                          className="py-1.5 px-2.5 border border-[#CFCBC0] bg-[#ECEBE4] text-[#171717] rounded text-xs font-semibold disabled:opacity-40"
+                        >
+                          {cloudSyncState === 'pulling' ? '同步中...' : '合併雲端'}
+                        </button>
+                      </div>
+                      {cloudMessage && (
+                        <p className="text-[11px] text-[#57534E]">{cloudMessage}</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* TAB 1 (WEB APP / PWA): CLOUD SYNC, AI & BACKUPS — preserved 100% intact for Jimmy's Mac/iPhone Web workflow */}
+      {setupPage === 'home' && !nativeIos && (
         <div className="space-y-3">
           {/* 01 · OpenRouter Direct AI */}
           <section className="border border-[#CFCBC0] bg-[#FAF9F6] rounded p-3 space-y-2.5">
@@ -1818,7 +2285,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
               >
                 手動匯入 Apple Health 檔案 (XML/JSON/CSV)
               </button>
-              {onLinkFile && (
+              {onLinkFile && supportsFilePicker && (
                 <button
                   type="button"
                   onClick={onLinkFile}
