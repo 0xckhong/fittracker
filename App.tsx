@@ -27,6 +27,12 @@ import { Dashboard } from './components/Dashboard';
 import { NutritionTracker } from './components/NutritionTracker';
 import { WorkoutTracker } from './components/WorkoutTracker';
 import { ProfileSettings } from './components/ProfileSettings';
+import {
+  OnboardingModal,
+  OnboardingResult,
+  hasCompletedOnboarding,
+  markOnboardingDone,
+} from './components/OnboardingModal';
 import { UserProfile, FoodLogEntry, WorkoutSession, MacroPreset, FoodItem, WorkoutTemplate, WeightEntry, DailyGoal, SleepEntry, CustomExercise, AppSettings, DailyHealthActivity, withoutClientApiKey, mergeGymPrefs } from './types';
 
 import { storage } from './services/storage';
@@ -181,6 +187,7 @@ const App: React.FC = () => {
   const [appSettings, setAppSettings] = useState<AppSettings>({ preferredAiProvider: 'gemini' });
 
   const [isAutoSaving, setIsAutoSaving] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(false);
 
   // GitHub Private Repo Cloud Backup & Sync
   const [cloudConfig, setCloudConfig] = useState<CloudConfig>(() => readCloudConfig());
@@ -233,6 +240,16 @@ const App: React.FC = () => {
       
       setIsDataLoaded(true);
       setHasUnsavedChanges(false);
+
+      const isFreshEmpty =
+        (!savedFoodLogs || savedFoodLogs.length === 0) &&
+        (!savedWorkouts || savedWorkouts.length === 0) &&
+        (!savedWeight || savedWeight.length === 0);
+      if (isFreshEmpty && !hasCompletedOnboarding()) {
+        setShowOnboarding(true);
+      } else if (!isFreshEmpty) {
+        markOnboardingDone();
+      }
     };
 
     loadAllData();
@@ -785,7 +802,7 @@ const App: React.FC = () => {
       case 'dashboard': return <Dashboard {...commonProps} setFoodLogs={setFoodLogs} favorites={favorites} includeAppleHealthBurnInNet={Boolean(appSettings?.includeAppleHealthBurnInNet)} onOpenSettings={() => setActiveTab('profile')} />;
       case 'nutrition': return <NutritionTracker foodLogs={foodLogs} setFoodLogs={setFoodLogs} profile={profile} dailyGoals={dailyGoals} favorites={favorites} setFavorites={setFavorites} selectedDate={selectedDate} setSelectedDate={setSelectedDate} />;
       case 'workouts': return <WorkoutTracker workouts={workouts} setWorkouts={setWorkouts} templates={workoutTemplates} setTemplates={setWorkoutTemplates} profile={profile} selectedDate={selectedDate} setSelectedDate={setSelectedDate} customExercises={customExercises} setCustomExercises={setCustomExercises} appSettings={appSettings} setAppSettings={setAppSettings} pendingTemplateEdit={pendingTemplateEdit} onPendingTemplateHandled={() => setPendingTemplateEdit(null)} onTemplateEditorClosed={() => setActiveTab('profile')} />;
-      case 'profile': return <ProfileSettings {...commonProps} workoutTemplates={workoutTemplates} setPresets={setMacroPresets} setFoodLogs={setFoodLogs} setFavorites={setFavorites} setWorkouts={setWorkouts} setWorkoutTemplates={setWorkoutTemplates} onLinkFile={linkLocalFile} isLinked={isLinked} appSettings={appSettings} setAppSettings={setAppSettings} customExercises={customExercises} setCustomExercises={setCustomExercises} onEditTemplate={(id) => { setPendingTemplateEdit(id); setActiveTab('workouts'); }} cloudConfig={cloudConfig} onUpdateCloudConfig={updateCloudConfig} cloudMeta={cloudMeta} cloudSyncState={cloudSyncState} cloudMessage={cloudMessage} onCloudPush={() => handleCloudPush(false)} onCloudPull={(mode) => handleCloudPull(mode, false)} onCheckCloud={() => checkCloudStatus(false)} appleHealthSyncState={appleHealthSyncState} appleHealthMessage={appleHealthMessage} onSyncAppleHealth={() => handleSyncAppleHealth(true)} />;
+      case 'profile': return <ProfileSettings {...commonProps} workoutTemplates={workoutTemplates} setPresets={setMacroPresets} setFoodLogs={setFoodLogs} setFavorites={setFavorites} setWorkouts={setWorkouts} setWorkoutTemplates={setWorkoutTemplates} onLinkFile={linkLocalFile} isLinked={isLinked} appSettings={appSettings} setAppSettings={setAppSettings} customExercises={customExercises} setCustomExercises={setCustomExercises} onEditTemplate={(id) => { setPendingTemplateEdit(id); setActiveTab('workouts'); }} cloudConfig={cloudConfig} onUpdateCloudConfig={updateCloudConfig} cloudMeta={cloudMeta} cloudSyncState={cloudSyncState} cloudMessage={cloudMessage} onCloudPush={() => handleCloudPush(false)} onCloudPull={(mode) => handleCloudPull(mode, false)} onCheckCloud={() => checkCloudStatus(false)} appleHealthSyncState={appleHealthSyncState} appleHealthMessage={appleHealthMessage} onSyncAppleHealth={() => handleSyncAppleHealth(true)} onOpenOnboarding={() => setShowOnboarding(true)} />;
       default: return <Dashboard {...commonProps} setFoodLogs={setFoodLogs} favorites={favorites} includeAppleHealthBurnInNet={Boolean(appSettings?.includeAppleHealthBurnInNet)} onOpenSettings={() => setActiveTab('profile')} />;
     }
   };
@@ -964,6 +981,42 @@ const App: React.FC = () => {
           </div>
         </div>
       )}
+
+      <OnboardingModal
+        isOpen={showOnboarding}
+        initialProfile={profile}
+        initialGymBranchId={appSettings?.gymPrefs?.activeGymId}
+        hasExistingWeightLogs={weightEntries.length > 0}
+        appleHealthSyncState={appleHealthSyncState}
+        appleHealthMessage={appleHealthMessage}
+        onSyncAppleHealth={() => handleSyncAppleHealth(true)}
+        onSkip={() => {
+          markOnboardingDone();
+          setShowOnboarding(false);
+        }}
+        onComplete={(res: OnboardingResult) => {
+          setProfile((prev) => ({ ...prev, ...res.profilePatch }));
+          setAppSettings((prev) => ({
+            ...(prev || {}),
+            gymPrefs: {
+              ...(prev?.gymPrefs || {}),
+              activeGymId: res.gymBranchId,
+            },
+          }));
+          if (res.logInitialWeight && res.logInitialWeight > 20) {
+            setWeightEntries((prev) => [
+              ...prev,
+              {
+                id: `init_w_${Date.now()}`,
+                timestamp: Date.now(),
+                weight: res.logInitialWeight!,
+              },
+            ]);
+          }
+          markOnboardingDone();
+          setShowOnboarding(false);
+        }}
+      />
     </div>
   );
 };

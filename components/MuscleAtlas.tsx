@@ -23,7 +23,7 @@ import {
   IdentifiedGymMachine,
 } from '../services/aiNutrition';
 import { storage } from '../services/storage';
-import { hapticLight, hapticSelection } from '../services/nativeIos';
+import { hapticLight, hapticSelection, isNativeIos } from '../services/nativeIos';
 import { preparePhotoUpload } from './NutritionTracker';
 
 export const LOCAL_MACHINE_PHOTOS_KEY = 'fitness_machine_photos';
@@ -195,7 +195,7 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
     await storage.set(LOCAL_MACHINE_PHOTOS_KEY, nextMap);
   };
 
-  const activeGymId = gymPrefs?.activeGymId || 'efx-lohas';
+  const activeGymId = gymPrefs?.activeGymId || (isNativeIos() ? 'global-all' : 'efx-lohas');
   const onlyStarred = Boolean(gymPrefs?.onlyStarred);
 
   const allBranches = useMemo(() => getAllGymBranches(gymPrefs), [gymPrefs]);

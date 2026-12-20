@@ -93,6 +93,7 @@ interface ProfileSettingsProps {
   appleHealthSyncState?: 'idle' | 'syncing' | 'synced' | 'error';
   appleHealthMessage?: string | null;
   onSyncAppleHealth?: () => void;
+  onOpenOnboarding?: () => void;
 }
 
 export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
@@ -134,6 +135,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   appleHealthSyncState = 'idle',
   appleHealthMessage,
   onSyncAppleHealth,
+  onOpenOnboarding,
 }) => {
   const [localProfile, setLocalProfile] = useState<UserProfile>(profile);
   useEffect(() => {
@@ -853,24 +855,39 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
           </div>
         </div>
 
-        {setupPage === 'home' ? (
-          <button
-            type="button"
-            onClick={() => setSetupPage('detail')}
-            className="px-2.5 py-1.5 border border-[#CFCBC0] bg-[#FAF9F6] hover:border-[#171717] rounded text-xs font-medium text-[#171717] shrink-0"
-          >
-            修改目標 / 範本
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setShowSmartWizard(true)}
-            className="px-2.5 py-1.5 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold flex items-center gap-1 shrink-0"
-          >
-            <Calculator className="w-3.5 h-3.5" />
-            <span>TDEE 計算</span>
-          </button>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onOpenOnboarding && (
+            <button
+              type="button"
+              onClick={() => {
+                hapticLight();
+                onOpenOnboarding();
+              }}
+              className="px-2 py-1.5 border border-[#CFCBC0] bg-[#ECEBE4] hover:border-[#171717] rounded text-xs font-medium text-[#171717] shrink-0"
+              title="重新開啟 3 步快速初始設定精靈"
+            >
+              初始精靈
+            </button>
+          )}
+          {setupPage === 'home' ? (
+            <button
+              type="button"
+              onClick={() => setSetupPage('detail')}
+              className="px-2.5 py-1.5 border border-[#CFCBC0] bg-[#FAF9F6] hover:border-[#171717] rounded text-xs font-medium text-[#171717] shrink-0"
+            >
+              修改目標 / 範本
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowSmartWizard(true)}
+              className="px-2.5 py-1.5 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold flex items-center gap-1 shrink-0"
+            >
+              <Calculator className="w-3.5 h-3.5" />
+              <span>TDEE 計算</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {showSaveConfirm && (
@@ -1145,6 +1162,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                           'fittracker_openrouter_tier',
                           'fittracker_gate',
                           'fittracker_cloud_config',
+                          'fittracker_onboarding_done',
                         ];
                         if (window.indexedDB) {
                           const req = indexedDB.deleteDatabase('fitness_tracker_db');
@@ -2405,6 +2423,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                           'fitness_app_settings',
                           'fitness_health_activity',
                           'fitness_machine_photos',
+                          'fittracker_onboarding_done',
                         ];
                         if (window.indexedDB) {
                           const req = indexedDB.deleteDatabase('fitness_tracker_db');
