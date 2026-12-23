@@ -96,6 +96,18 @@ interface ProfileSettingsProps {
   appleHealthMessage?: string | null;
   onSyncAppleHealth?: () => void;
   onOpenOnboarding?: () => void;
+  supabaseUserEmail?: string | null;
+  supabaseConfigured?: boolean;
+  supabaseConfigSource?: 'env' | 'runtime' | 'none';
+  supabaseUrl?: string;
+  supabaseSyncState?: 'idle' | 'syncing' | 'synced' | 'error';
+  supabaseMessage?: string | null;
+  supabaseUnsyncedCount?: number;
+  isMigratingToSupabase?: boolean;
+  onOpenSupabaseAuth?: () => void;
+  onSupabaseSignOut?: () => void;
+  onSupabaseResync?: () => void;
+  onMigrateLocalToSupabase?: () => void;
 }
 
 export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
@@ -138,6 +150,18 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   appleHealthMessage,
   onSyncAppleHealth,
   onOpenOnboarding,
+  supabaseUserEmail = null,
+  supabaseConfigured = false,
+  supabaseConfigSource = 'none',
+  supabaseUrl = '',
+  supabaseSyncState = 'idle',
+  supabaseMessage = null,
+  supabaseUnsyncedCount = 0,
+  isMigratingToSupabase = false,
+  onOpenSupabaseAuth,
+  onSupabaseSignOut,
+  onSupabaseResync,
+  onMigrateLocalToSupabase,
 }) => {
   const [localProfile, setLocalProfile] = useState<UserProfile>(profile);
   useEffect(() => {
@@ -937,6 +961,119 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
           <Check className="w-3.5 h-3.5" />
           <span>已更新個人目標設定</span>
         </div>
+      )}
+
+      {/* Supabase Account & Cloud Sync Card (shared across WebApp & iOS) */}
+      {setupPage === 'home' && onOpenSupabaseAuth && (
+        <section className="border border-[#171717] bg-[#FAF9F6] rounded p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#DCDAD2]">
+            <div className="flex items-baseline gap-2 min-w-0">
+              <span className="font-mono text-xs text-[#78716C]">00</span>
+              <h2 className="text-xs font-bold text-[#171717] truncate">
+                Supabase 雲端帳號與飲食同步
+              </h2>
+            </div>
+            <span
+              className={`font-mono text-[11px] shrink-0 ${
+                supabaseUserEmail
+                  ? supabaseSyncState === 'error'
+                    ? 'text-[#9F2F2D]'
+                    : 'text-[#2E5A36]'
+                  : 'text-[#78716C]'
+              }`}
+            >
+              {supabaseUserEmail
+                ? supabaseSyncState === 'syncing'
+                  ? '同步中'
+                  : supabaseSyncState === 'error'
+                    ? '異常'
+                    : '已登入'
+                : supabaseConfigured
+                  ? '未登入'
+                  : '未設定'}
+            </span>
+          </div>
+
+          {supabaseUserEmail ? (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-[#57534E] truncate">
+                  帳號：<span className="font-mono text-[#171717]">{supabaseUserEmail}</span>
+                </span>
+                {supabaseUrl && (
+                  <span className="font-mono text-[10px] text-[#78716C] shrink-0">
+                    {supabaseConfigSource === 'env' ? 'ENV' : 'LOCAL'}
+                  </span>
+                )}
+              </div>
+
+              {supabaseMessage && (
+                <p
+                  className={`text-[11px] leading-snug ${
+                    supabaseSyncState === 'error' ? 'text-[#9F2F2D]' : 'text-[#57534E]'
+                  }`}
+                >
+                  {supabaseMessage}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                {onMigrateLocalToSupabase && (
+                  <button
+                    type="button"
+                    disabled={isMigratingToSupabase}
+                    onClick={onMigrateLocalToSupabase}
+                    className="px-2.5 py-1.5 rounded bg-[#171717] text-[#F5F5F1] text-xs font-semibold flex items-center gap-1 disabled:opacity-50"
+                  >
+                    {isMigratingToSupabase && <Loader2 className="w-3 h-3 animate-spin" />}
+                    <span>
+                      {supabaseUnsyncedCount > 0
+                        ? `將本地記錄同步上雲端（${supabaseUnsyncedCount}）`
+                        : '將本地記錄同步上雲端'}
+                    </span>
+                  </button>
+                )}
+                {onSupabaseResync && (
+                  <button
+                    type="button"
+                    disabled={supabaseSyncState === 'syncing'}
+                    onClick={onSupabaseResync}
+                    className="px-2.5 py-1.5 rounded border border-[#CFCBC0] bg-[#F5F5F1] hover:border-[#171717] text-xs font-medium text-[#171717] flex items-center gap-1 disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`w-3 h-3 ${supabaseSyncState === 'syncing' ? 'animate-spin' : ''}`}
+                    />
+                    <span>重新同步</span>
+                  </button>
+                )}
+                {onSupabaseSignOut && (
+                  <button
+                    type="button"
+                    onClick={onSupabaseSignOut}
+                    className="px-2.5 py-1.5 rounded border border-[#E6B8B7] bg-[#FDEBEC] text-[#9F2F2D] text-xs font-medium ml-auto"
+                  >
+                    登出
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-[#57534E] leading-relaxed">
+                {supabaseConfigured
+                  ? '目前為離線本機模式。登入後會自動讀寫 public.gym_nutrition_logs 與 public.profiles 目標。'
+                  : '連接共用 Supabase 專案（支援 SUPABASE_URL / SUPABASE_ANON_KEY），登入支援 Email 密碼及 Magic Link。'}
+              </p>
+              <button
+                type="button"
+                onClick={onOpenSupabaseAuth}
+                className="px-3 py-1.5 rounded bg-[#171717] text-[#F5F5F1] text-xs font-semibold shrink-0"
+              >
+                {supabaseConfigured ? '立即登入' : '連接並登入'}
+              </button>
+            </div>
+          )}
+        </section>
       )}
 
       {/* TAB 1: NATIVE iOS APP STORE LAYOUT (clean Apple-first order) vs WEB PWA LAYOUT (preserved intact) */}

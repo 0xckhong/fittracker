@@ -21,6 +21,7 @@
     "@capacitor/local-notifications": "^8.3.2",
     "@capacitor/status-bar": "^8.0.4",
     "@google/genai": "^1.38.0",
+    "@supabase/supabase-js": "2.121.0",
     "heic2any": "^0.0.4",
     "idb": "^8.0.3",
     "lucide-react": "^0.563.0",

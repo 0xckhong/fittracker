@@ -21,8 +21,24 @@ import {
   ShieldCheck,
   UploadCloud,
   Cloud,
-  FileText
+  FileText,
+  LogOut,
+  LogIn
 } from 'lucide-react';
+import { AuthProvider, useAuth } from './components/AuthContext';
+import { ProtectedRoute } from './components/ProtectedRoute';
+import {
+  DetectedProfileColumns,
+  MigrationCandidateSummary,
+  deleteFoodLogsFromSupabase,
+  fetchSupabaseNutritionAndProfile,
+  getFoodLogClientId,
+  hasUserMigratedLocalData,
+  markUserMigratedLocalData,
+  scanLocalRecordsForMigration,
+  syncProfileGoalsToSupabase,
+  upsertFoodLogsToSupabase,
+} from './services/supabaseSync';
 import { Dashboard } from './components/Dashboard';
 import { NutritionTracker } from './components/NutritionTracker';
 import { WorkoutTracker } from './components/WorkoutTracker';
@@ -146,10 +162,58 @@ const ensureFoodLogIds = (logs: FoodLogEntry[]): FoodLogEntry[] =>
     } as FoodLogEntry;
   });
 
-const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'nutrition' | 'workouts' | 'profile'>('dashboard');
+const parseDateFromUrl = (): string | null => {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get('date');
+    if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
+    const [y, m, d] = raw.split('-').map(Number);
+    const check = new Date(y, m - 1, d);
+    if (
+      check.getFullYear() === y &&
+      check.getMonth() === m - 1 &&
+      check.getDate() === d
+    ) {
+      return raw;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+const parseTabFromUrl = (hasUrlDate: boolean): 'dashboard' | 'nutrition' | 'workouts' | 'profile' => {
+  try {
+    const raw = new URLSearchParams(window.location.search).get('tab');
+    if (raw === 'dashboard' || raw === 'nutrition' || raw === 'workouts' || raw === 'profile') {
+      return raw;
+    }
+  } catch {
+    // ignore
+  }
+  return hasUrlDate ? 'nutrition' : 'dashboard';
+};
+
+const foodLogSignature = (log: FoodLogEntry): string =>
+  `${log.name}|${log.calories}|${log.protein}|${log.carbs}|${log.fats}|${log.loggedAmount}|${log.baseAmount || 1}|${log.unit || ''}|${log.mealType}|${log.timestamp}`;
+
+const AppShell: React.FC<{ initialUrlDate: string | null }> = ({ initialUrlDate }) => {
+  const {
+    client: supabaseClient,
+    user: authUser,
+    isConfigured: isSupabaseReady,
+    configSource: supabaseConfigSource,
+    supabaseUrl,
+    openAuthModal,
+    signOut: handleSupabaseSignOut,
+  } = useAuth();
+
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'nutrition' | 'workouts' | 'profile'>(() =>
+    parseTabFromUrl(Boolean(initialUrlDate))
+  );
   const [pendingTemplateEdit, setPendingTemplateEdit] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState(() => {
+    if (initialUrlDate) return initialUrlDate;
     const d = new Date();
     const year = d.getFullYear();
     const month = String(d.getMonth() + 1).padStart(2, '0');
@@ -198,11 +262,238 @@ const App: React.FC = () => {
   const [appleHealthSyncState, setAppleHealthSyncState] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
   const [appleHealthMessage, setAppleHealthMessage] = useState<string | null>(null);
 
+  // Supabase Auth + Nutrition/Profile Sync + One-Click Local Migration
+  const [supabaseSyncState, setSupabaseSyncState] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
+  const [supabaseMessage, setSupabaseMessage] = useState<string | null>(null);
+  const [migrationCandidate, setMigrationCandidate] = useState<MigrationCandidateSummary | null>(null);
+  const [isMigratingLocal, setIsMigratingLocal] = useState(false);
+
+  const detectedProfileColsRef = useRef<DetectedProfileColumns | undefined>(undefined);
+  const supabaseHydratedUserIdRef = useRef<string | null>(null);
+  const lastObservedFoodMapRef = useRef<Map<string, string>>(new Map());
+  const lastSyncedProfileSigRef = useRef<string>('');
+  const suppressNextSupabaseWriteRef = useRef(false);
+  const foodLogsRef = useRef<FoodLogEntry[]>(foodLogs);
+  const profileRef = useRef<UserProfile>(profile);
+  foodLogsRef.current = foodLogs;
+  profileRef.current = profile;
+
   const cloudHydratedRef = useRef(false);
   const suppressNextCloudPushRef = useRef(false);
   const dirtySinceCloudSyncRef = useRef(false);
   const cloudBusyRef = useRef(false);
   const lastMetaCheckAtRef = useRef(0);
+
+  // Listen to browser navigation changes for /?date=YYYY-MM-DD
+  useEffect(() => {
+    const onPopState = () => {
+      const nextDate = parseDateFromUrl();
+      if (nextDate) {
+        setSelectedDate(nextDate);
+        setActiveTab(parseTabFromUrl(true));
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  // Hydrate from Supabase (public.gym_nutrition_logs + public.profiles) & detect legacy local records
+  const hydrateFromSupabase = async (silent = false) => {
+    if (!supabaseClient || !authUser) return;
+    setSupabaseSyncState('syncing');
+    if (!silent) setSupabaseMessage('正從 Supabase 同步飲食記錄及目標…');
+    try {
+      const remote = await fetchSupabaseNutritionAndProfile(supabaseClient, authUser.id);
+      detectedProfileColsRef.current = remote.profileColumns;
+
+      const currentLocalLogs = ensureFoodLogIds(foodLogsRef.current);
+      const currentProfile = profileRef.current;
+
+      // Scan both localStorage and IndexedDB for records not yet on Supabase (never wipes local data)
+      const scan = scanLocalRecordsForMigration(currentLocalLogs, currentProfile, remote.foodLogs);
+      const shouldPromptMigration =
+        scan.unsyncedFoodLogs.length > 0 ||
+        (!hasUserMigratedLocalData(authUser.id) &&
+          !remote.profilePatch &&
+          scan.hasLocalProfileGoals &&
+          (scan.localStorageFoodCount > 0 || scan.indexedDbFoodCount > 0));
+
+      setMigrationCandidate(shouldPromptMigration ? scan : null);
+
+      // Merge remote rows into local state without deleting existing local logs
+      const mergedMap = new Map<string, FoodLogEntry>();
+      currentLocalLogs.forEach((l, idx) => {
+        const cid = getFoodLogClientId(l, idx);
+        mergedMap.set(cid, { ...l, logInstanceId: cid } as FoodLogEntry);
+      });
+      remote.foodLogs.forEach((r, idx) => {
+        const cid = getFoodLogClientId(r, idx);
+        mergedMap.set(cid, { ...r, logInstanceId: cid } as FoodLogEntry);
+      });
+      const mergedLogs = Array.from(mergedMap.values()).sort((a, b) => b.timestamp - a.timestamp);
+
+      // Snapshot baseline so only subsequent edits/adds/deletes auto-write to Supabase
+      const obsMap = new Map<string, string>();
+      mergedLogs.forEach((l, idx) => {
+        obsMap.set(getFoodLogClientId(l, idx), foodLogSignature(l));
+      });
+      lastObservedFoodMapRef.current = obsMap;
+
+      const nextProfile: UserProfile = remote.profilePatch
+        ? { ...currentProfile, ...remote.profilePatch }
+        : currentProfile;
+      lastSyncedProfileSigRef.current = `${Math.round(nextProfile.goalCalories)}|${Math.round(
+        nextProfile.goalProtein
+      )}|${Math.round(nextProfile.goalCarbs)}|${Math.round(nextProfile.goalFats)}`;
+
+      suppressNextSupabaseWriteRef.current = true;
+      setFoodLogs(mergedLogs);
+      if (remote.profilePatch) {
+        setProfile(nextProfile);
+      }
+
+      supabaseHydratedUserIdRef.current = authUser.id;
+      setSupabaseSyncState('synced');
+      const timeStr = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      setSupabaseMessage(
+        `已連線 Supabase（雲端 ${remote.foodLogs.length} 筆飲食 · ${timeStr}）`
+      );
+    } catch (err: any) {
+      setSupabaseSyncState('error');
+      setSupabaseMessage(String(err?.message || 'Supabase 同步失敗'));
+    }
+  };
+
+  useEffect(() => {
+    if (!isDataLoaded) return;
+    if (!supabaseClient || !authUser) {
+      supabaseHydratedUserIdRef.current = null;
+      setMigrationCandidate(null);
+      setSupabaseSyncState('idle');
+      setSupabaseMessage(null);
+      return;
+    }
+    if (supabaseHydratedUserIdRef.current === authUser.id) return;
+    hydrateFromSupabase(true);
+  }, [isDataLoaded, supabaseClient, authUser?.id]);
+
+  // One-click painless local -> Supabase migration (keeps all local data intact)
+  const handleMigrateLocalToSupabase = async () => {
+    if (!supabaseClient || !authUser || isMigratingLocal) return;
+    setIsMigratingLocal(true);
+    setSupabaseSyncState('syncing');
+    setSupabaseMessage('正將本地記錄同步上 Supabase 雲端…');
+    try {
+      const logsToUpload =
+        migrationCandidate && migrationCandidate.unsyncedFoodLogs.length > 0
+          ? migrationCandidate.unsyncedFoodLogs
+          : ensureFoodLogIds(foodLogsRef.current);
+
+      const uploadedCount = await upsertFoodLogsToSupabase(supabaseClient, authUser.id, logsToUpload);
+      await syncProfileGoalsToSupabase(
+        supabaseClient,
+        authUser.id,
+        profileRef.current,
+        detectedProfileColsRef.current
+      );
+      if (detectedProfileColsRef.current) {
+        detectedProfileColsRef.current.rowExists = true;
+      }
+
+      markUserMigratedLocalData(authUser.id);
+      setMigrationCandidate(null);
+      setSupabaseSyncState('synced');
+      hapticSuccess();
+      const timeStr = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      setSupabaseMessage(
+        `已無痛同步 ${uploadedCount} 筆本地飲食記錄及目標上雲端（本機資料已保留 · ${timeStr}）`
+      );
+    } catch (err: any) {
+      setSupabaseSyncState('error');
+      setSupabaseMessage(String(err?.message || '本地記錄遷移上雲端失敗'));
+    } finally {
+      setIsMigratingLocal(false);
+    }
+  };
+
+  // Debounced live write-through to public.gym_nutrition_logs & public.profiles when logged in
+  useEffect(() => {
+    if (!isDataLoaded || !supabaseClient || !authUser) return;
+    if (supabaseHydratedUserIdRef.current !== authUser.id) return;
+    if (suppressNextSupabaseWriteRef.current) {
+      suppressNextSupabaseWriteRef.current = false;
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      try {
+        const currentLogs = ensureFoodLogIds(foodLogs);
+        const nextMap = new Map<string, string>();
+        const toUpsert: FoodLogEntry[] = [];
+        currentLogs.forEach((l, idx) => {
+          const cid = getFoodLogClientId(l, idx);
+          const sig = foodLogSignature(l);
+          nextMap.set(cid, sig);
+          if (lastObservedFoodMapRef.current.get(cid) !== sig) {
+            toUpsert.push({ ...l, logInstanceId: cid } as FoodLogEntry);
+          }
+        });
+
+        const toDelete: string[] = [];
+        lastObservedFoodMapRef.current.forEach((_sig, oldCid) => {
+          if (!nextMap.has(oldCid)) {
+            toDelete.push(oldCid);
+          }
+        });
+
+        const nextProfileSig = `${Math.round(profile.goalCalories)}|${Math.round(
+          profile.goalProtein
+        )}|${Math.round(profile.goalCarbs)}|${Math.round(profile.goalFats)}`;
+        const profileChanged = nextProfileSig !== lastSyncedProfileSigRef.current;
+
+        if (toUpsert.length === 0 && toDelete.length === 0 && !profileChanged) return;
+
+        setSupabaseSyncState('syncing');
+        if (toUpsert.length > 0) {
+          await upsertFoodLogsToSupabase(supabaseClient, authUser.id, toUpsert);
+        }
+        if (toDelete.length > 0) {
+          await deleteFoodLogsFromSupabase(supabaseClient, authUser.id, toDelete);
+        }
+        if (profileChanged) {
+          await syncProfileGoalsToSupabase(
+            supabaseClient,
+            authUser.id,
+            profile,
+            detectedProfileColsRef.current
+          );
+          if (detectedProfileColsRef.current) {
+            detectedProfileColsRef.current.rowExists = true;
+          }
+          lastSyncedProfileSigRef.current = nextProfileSig;
+        }
+
+        lastObservedFoodMapRef.current = nextMap;
+        setSupabaseSyncState('synced');
+        const timeStr = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+        setSupabaseMessage(`已自動同步至 Supabase（${timeStr}）`);
+      } catch (err: any) {
+        setSupabaseSyncState('error');
+        setSupabaseMessage(String(err?.message || '自動同步 Supabase 失敗'));
+      }
+    }, 1200);
+
+    return () => clearTimeout(timer);
+  }, [
+    isDataLoaded,
+    supabaseClient,
+    authUser?.id,
+    foodLogs,
+    profile.goalCalories,
+    profile.goalProtein,
+    profile.goalCarbs,
+    profile.goalFats,
+  ]);
 
   // Initialize native iOS status bar, keyboard accessory bar, and safe-area hook (no-op on web)
   useEffect(() => {
@@ -802,7 +1093,7 @@ const App: React.FC = () => {
       case 'dashboard': return <Dashboard {...commonProps} setFoodLogs={setFoodLogs} favorites={favorites} goalCycle={appSettings?.goalCycle} includeAppleHealthBurnInNet={Boolean(appSettings?.includeAppleHealthBurnInNet)} onOpenSettings={() => setActiveTab('profile')} />;
       case 'nutrition': return <NutritionTracker foodLogs={foodLogs} setFoodLogs={setFoodLogs} profile={profile} dailyGoals={dailyGoals} workouts={workouts} goalCycle={appSettings?.goalCycle} favorites={favorites} setFavorites={setFavorites} selectedDate={selectedDate} setSelectedDate={setSelectedDate} />;
       case 'workouts': return <WorkoutTracker workouts={workouts} setWorkouts={setWorkouts} templates={workoutTemplates} setTemplates={setWorkoutTemplates} profile={profile} selectedDate={selectedDate} setSelectedDate={setSelectedDate} customExercises={customExercises} setCustomExercises={setCustomExercises} appSettings={appSettings} setAppSettings={setAppSettings} pendingTemplateEdit={pendingTemplateEdit} onPendingTemplateHandled={() => setPendingTemplateEdit(null)} onTemplateEditorClosed={() => setActiveTab('profile')} />;
-      case 'profile': return <ProfileSettings {...commonProps} workoutTemplates={workoutTemplates} setPresets={setMacroPresets} setFoodLogs={setFoodLogs} setFavorites={setFavorites} setWorkouts={setWorkouts} setWorkoutTemplates={setWorkoutTemplates} onLinkFile={linkLocalFile} isLinked={isLinked} appSettings={appSettings} setAppSettings={setAppSettings} customExercises={customExercises} setCustomExercises={setCustomExercises} onEditTemplate={(id) => { setPendingTemplateEdit(id); setActiveTab('workouts'); }} cloudConfig={cloudConfig} onUpdateCloudConfig={updateCloudConfig} cloudMeta={cloudMeta} cloudSyncState={cloudSyncState} cloudMessage={cloudMessage} onCloudPush={() => handleCloudPush(false)} onCloudPull={(mode) => handleCloudPull(mode, false)} onCheckCloud={() => checkCloudStatus(false)} appleHealthSyncState={appleHealthSyncState} appleHealthMessage={appleHealthMessage} onSyncAppleHealth={() => handleSyncAppleHealth(true)} onOpenOnboarding={() => setShowOnboarding(true)} />;
+      case 'profile': return <ProfileSettings {...commonProps} workoutTemplates={workoutTemplates} setPresets={setMacroPresets} setFoodLogs={setFoodLogs} setFavorites={setFavorites} setWorkouts={setWorkouts} setWorkoutTemplates={setWorkoutTemplates} onLinkFile={linkLocalFile} isLinked={isLinked} appSettings={appSettings} setAppSettings={setAppSettings} customExercises={customExercises} setCustomExercises={setCustomExercises} onEditTemplate={(id) => { setPendingTemplateEdit(id); setActiveTab('workouts'); }} cloudConfig={cloudConfig} onUpdateCloudConfig={updateCloudConfig} cloudMeta={cloudMeta} cloudSyncState={cloudSyncState} cloudMessage={cloudMessage} onCloudPush={() => handleCloudPush(false)} onCloudPull={(mode) => handleCloudPull(mode, false)} onCheckCloud={() => checkCloudStatus(false)} appleHealthSyncState={appleHealthSyncState} appleHealthMessage={appleHealthMessage} onSyncAppleHealth={() => handleSyncAppleHealth(true)} onOpenOnboarding={() => setShowOnboarding(true)} supabaseUserEmail={authUser?.email || null} supabaseConfigured={isSupabaseReady} supabaseConfigSource={supabaseConfigSource} supabaseUrl={supabaseUrl} supabaseSyncState={supabaseSyncState} supabaseMessage={supabaseMessage} supabaseUnsyncedCount={migrationCandidate?.unsyncedFoodLogs.length || 0} isMigratingToSupabase={isMigratingLocal} onOpenSupabaseAuth={openAuthModal} onSupabaseSignOut={handleSupabaseSignOut} onSupabaseResync={() => hydrateFromSupabase(false)} onMigrateLocalToSupabase={handleMigrateLocalToSupabase} />;
       default: return <Dashboard {...commonProps} setFoodLogs={setFoodLogs} favorites={favorites} goalCycle={appSettings?.goalCycle} includeAppleHealthBurnInNet={Boolean(appSettings?.includeAppleHealthBurnInNet)} onOpenSettings={() => setActiveTab('profile')} />;
     }
   };
@@ -879,6 +1170,27 @@ const App: React.FC = () => {
             >
               備份
             </button>
+            <span className="text-[#DCDAD2]">|</span>
+            {authUser ? (
+              <button
+                type="button"
+                onClick={handleSupabaseSignOut}
+                title={`已登入：${authUser.email || ''}`}
+                className="flex items-center gap-1 text-[#57534E] hover:text-[#171717] transition-colors"
+              >
+                <span className="max-w-[120px] truncate">{authUser.email}</span>
+                <LogOut className="w-3 h-3 shrink-0" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={openAuthModal}
+                className="flex items-center gap-1 text-[#171717] hover:underline font-medium"
+              >
+                <LogIn className="w-3 h-3" />
+                <span>雲端登入</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -886,6 +1198,52 @@ const App: React.FC = () => {
       {/* Content Area */}
       <main className="app-main flex-1 md:pl-52" style={{ paddingTop: 'calc(env(safe-area-inset-top) + 3.5rem)' }}>
         <div className="max-w-4xl mx-auto px-3.5 md:px-8 pb-6">
+          {authUser && migrationCandidate && (
+            <div className="mb-3 border border-[#171717] bg-[#FAF9F6] rounded px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-start gap-2 text-xs text-[#171717] min-w-0">
+                <UploadCloud className="w-4 h-4 shrink-0 mt-0.5 text-[#171717]" />
+                <div className="space-y-0.5">
+                  <p className="font-semibold">
+                    偵測到瀏覽器本地有 {migrationCandidate.unsyncedFoodLogs.length} 筆未同步飲食記錄
+                  </p>
+                  <p className="text-[11px] text-[#57534E]">
+                    一鍵寫入 Supabase（public.gym_nutrition_logs 與 public.profiles），唔會洗走你本機原本儲落嘅資料。
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleMigrateLocalToSupabase}
+                  disabled={isMigratingLocal}
+                  className="px-3 py-1.5 rounded bg-[#171717] text-[#F5F5F1] text-xs font-semibold hover:bg-[#2E2E2B] disabled:opacity-50 flex items-center gap-1.5 active:scale-[0.98]"
+                >
+                  {isMigratingLocal && <Loader2 className="w-3 h-3 animate-spin" />}
+                  <span>{isMigratingLocal ? '同步中...' : '將本地記錄同步上雲端'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMigrationCandidate(null)}
+                  className="p-1 text-[#57534E] hover:text-[#171717]"
+                  aria-label="稍後再說"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+          {authUser && supabaseSyncState === 'error' && supabaseMessage && (
+            <div className="mb-3 border border-[#E6B8B7] bg-[#FDEBEC] rounded px-3 py-2 flex items-center justify-between gap-2 text-xs text-[#9F2F2D]">
+              <span>{supabaseMessage}</span>
+              <button
+                type="button"
+                onClick={() => hydrateFromSupabase(false)}
+                className="underline font-medium shrink-0"
+              >
+                重試
+              </button>
+            </div>
+          )}
           {cloudUpdateAvailable && (
             <div className="mb-3 border border-[#171717] bg-[#ECEBE4] rounded px-3 py-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-medium text-[#171717]">
@@ -1050,5 +1408,16 @@ const MobileNavItem: React.FC<{ isActive: boolean; onClick: () => void; icon: Re
     <span className="text-[11px] leading-none">{label}</span>
   </button>
 );
+
+const App: React.FC = () => {
+  const initialUrlDate = useRef<string | null>(parseDateFromUrl()).current;
+  return (
+    <AuthProvider>
+      <ProtectedRoute deepLinkDate={initialUrlDate}>
+        <AppShell initialUrlDate={initialUrlDate} />
+      </ProtectedRoute>
+    </AuthProvider>
+  );
+};
 
 export default App;
