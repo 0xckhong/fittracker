@@ -1,9 +1,9 @@
--- FitTracker Supabase Schema (Idempotent & Safe for Shared Projects)
--- Run in Supabase SQL Editor. Preserves any existing columns on public.profiles / public.gym_nutrition_logs.
+-- FitTracker Supabase Schema (Idempotent & Safe for Shared Project `wardrobe-ai`)
+-- Preserves all existing columns, constraints, and RLS policies on public.profiles (PK: user_id).
 
--- 1. public.profiles (adds FitTracker daily goal columns if missing)
+-- 1. public.profiles — create only if missing, otherwise safely add FitTracker nutrition goal columns
 create table if not exists public.profiles (
-  id uuid primary key references auth.users (id) on delete cascade,
+  user_id uuid primary key references auth.users (id) on delete cascade,
   daily_calorie_goal integer not null default 2200,
   daily_protein_goal integer not null default 150,
   daily_carbs_goal integer,
@@ -21,27 +21,9 @@ alter table public.profiles enable row level security;
 
 grant select, insert, update on public.profiles to authenticated;
 
-drop policy if exists "profiles_select_own" on public.profiles;
-create policy "profiles_select_own"
-  on public.profiles
-  for select
-  to authenticated
-  using ((select auth.uid()) = id);
-
-drop policy if exists "profiles_insert_own" on public.profiles;
-create policy "profiles_insert_own"
-  on public.profiles
-  for insert
-  to authenticated
-  with check ((select auth.uid()) = id);
-
-drop policy if exists "profiles_update_own" on public.profiles;
-create policy "profiles_update_own"
-  on public.profiles
-  for update
-  to authenticated
-  using ((select auth.uid()) = id)
-  with check ((select auth.uid()) = id);
+-- Note: public.profiles on `wardrobe-ai` already defines RLS policies using `user_id`
+-- (profiles_select_own, profiles_insert_own, profiles_update_own, profiles_delete_own).
+-- Leave existing policies untouched to avoid breaking shared apps.
 
 -- 2. public.gym_nutrition_logs
 create table if not exists public.gym_nutrition_logs (
@@ -81,7 +63,7 @@ alter table public.gym_nutrition_logs add column if not exists unit text default
 alter table public.gym_nutrition_logs add column if not exists category text;
 alter table public.gym_nutrition_logs add column if not exists updated_at timestamptz default now();
 
--- Unique key for idempotent upsert & zero-duplicate migration
+-- Unique key for idempotent upsert & zero-duplicate local migration
 create unique index if not exists gym_nutrition_logs_user_client_log_uidx
   on public.gym_nutrition_logs (user_id, client_log_id);
 

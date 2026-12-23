@@ -9,6 +9,7 @@ export interface ProfileGoalsPatch {
 }
 
 export interface DetectedProfileColumns {
+  pkCol: 'user_id' | 'id';
   caloriesCol: string;
   proteinCol: string;
   carbsCol?: string;
@@ -202,20 +203,27 @@ export function scanLocalRecordsForMigration(
   };
 }
 
-function detectProfileColumns(row: Record<string, any> | null): DetectedProfileColumns {
+function detectProfileColumns(
+  row: Record<string, any> | null,
+  fallbackPkCol: 'user_id' | 'id' = 'user_id'
+): DetectedProfileColumns {
   if (!row || typeof row !== 'object') {
     return {
+      pkCol: fallbackPkCol,
       caloriesCol: 'daily_calorie_goal',
       proteinCol: 'daily_protein_goal',
+      carbsCol: 'daily_carbs_goal',
+      fatsCol: 'daily_fats_goal',
       rowExists: false,
     };
   }
   const keys = Object.keys(row);
+  const pkCol: 'user_id' | 'id' = keys.includes('user_id') ? 'user_id' : 'id';
   const caloriesCol = CALORIE_COLUMN_CANDIDATES.find((c) => keys.includes(c)) || 'daily_calorie_goal';
   const proteinCol = PROTEIN_COLUMN_CANDIDATES.find((c) => keys.includes(c)) || 'daily_protein_goal';
   const carbsCol = CARBS_COLUMN_CANDIDATES.find((c) => keys.includes(c));
   const fatsCol = FATS_COLUMN_CANDIDATES.find((c) => keys.includes(c));
-  return { caloriesCol, proteinCol, carbsCol, fatsCol, rowExists: true };
+  return { pkCol, caloriesCol, proteinCol, carbsCol, fatsCol, rowExists: true };
 }
 
 function mapRowToFoodLog(row: Record<string, any>): FoodLogEntry {
@@ -299,8 +307,25 @@ export async function fetchSupabaseNutritionAndProfile(
   client: SupabaseClient,
   userId: string
 ): Promise<RemoteHydrationResult> {
+  const fetchProfileRow = async (): Promise<{
+    data: Record<string, any> | null;
+    error: any;
+    pkCol: 'user_id' | 'id';
+  }> => {
+    const byUserId = await client.from('profiles').select('*').eq('user_id', userId).maybeSingle();
+    if (!byUserId.error) {
+      return { data: (byUserId.data || null) as Record<string, any> | null, error: null, pkCol: 'user_id' };
+    }
+    // Fallback for projects whose public.profiles PK is `id` instead of `user_id`
+    if (byUserId.error.code === '42703' || String(byUserId.error.message || '').includes('user_id')) {
+      const byId = await client.from('profiles').select('*').eq('id', userId).maybeSingle();
+      return { data: (byId.data || null) as Record<string, any> | null, error: byId.error, pkCol: 'id' };
+    }
+    return { data: null, error: byUserId.error, pkCol: 'user_id' };
+  };
+
   const [profileRes, logsRes] = await Promise.all([
-    client.from('profiles').select('*').eq('id', userId).maybeSingle(),
+    fetchProfileRow(),
     client
       .from('gym_nutrition_logs')
       .select('*')
@@ -316,8 +341,8 @@ export async function fetchSupabaseNutritionAndProfile(
     throw new Error(formatSupabaseError(logsRes.error));
   }
 
-  const profileRow = (profileRes.data || null) as Record<string, any> | null;
-  const profileColumns = detectProfileColumns(profileRow);
+  const profileRow = profileRes.data;
+  const profileColumns = detectProfileColumns(profileRow, profileRes.pkCol);
 
   let profilePatch: ProfileGoalsPatch | null = null;
   if (profileRow) {
@@ -351,26 +376,30 @@ export async function syncProfileGoalsToSupabase(
   profile: UserProfile,
   detectedCols?: DetectedProfileColumns
 ): Promise<void> {
-  const cols = detectedCols || {
+  const cols: DetectedProfileColumns = detectedCols || {
+    pkCol: 'user_id',
     caloriesCol: 'daily_calorie_goal',
     proteinCol: 'daily_protein_goal',
+    carbsCol: 'daily_carbs_goal',
+    fatsCol: 'daily_fats_goal',
     rowExists: false,
   };
 
   const payload: Record<string, any> = {
     [cols.caloriesCol]: Math.round(Number(profile.goalCalories) || 0),
     [cols.proteinCol]: Math.round(Number(profile.goalProtein) || 0),
+    updated_at: new Date().toISOString(),
   };
   if (cols.carbsCol) payload[cols.carbsCol] = Math.round(Number(profile.goalCarbs) || 0);
   if (cols.fatsCol) payload[cols.fatsCol] = Math.round(Number(profile.goalFats) || 0);
 
   if (cols.rowExists) {
-    const { error } = await client.from('profiles').update(payload).eq('id', userId);
+    const { error } = await client.from('profiles').update(payload).eq(cols.pkCol, userId);
     if (error) throw new Error(formatSupabaseError(error));
   } else {
     const { error } = await client
       .from('profiles')
-      .upsert({ id: userId, ...payload }, { onConflict: 'id' });
+      .upsert({ [cols.pkCol]: userId, ...payload }, { onConflict: cols.pkCol });
     if (error) throw new Error(formatSupabaseError(error));
   }
 }
