@@ -426,7 +426,7 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
       (best, cur) => (cur.weight > best.weight ? cur : best),
       hist[0].sets[0]
     );
-    return `${topSet.weight}kg×${topSet.reps} (${hist[0].date})`;
+    return `${topSet.weight} kg × ${topSet.reps} (${hist[0].date})`;
   };
 
   const buildExerciseFromAtlas = (entry: QueuedAtlasExercise): Exercise => {
@@ -930,9 +930,9 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
     const maxWeight = Math.max(...sets.map((s) => s.weight || 0));
     const compactSets = sets
       .slice(0, 5)
-      .map((s) => `${s.weight}×${s.reps}`)
+      .map((s) => `${s.weight} kg × ${s.reps}`)
       .join(' / ');
-    return `${sets.length}組${maxWeight > 0 ? ` (最高 ${maxWeight}kg)` : ''} · ${compactSets}${
+    return `${sets.length}組${maxWeight > 0 ? ` (最高 ${maxWeight} kg)` : ''} · ${compactSets}${
       sets.length > 5 ? ` +${sets.length - 5}` : ''
     }`;
   };
@@ -1885,7 +1885,7 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
                                           className="text-left text-[11px] text-[#78716C] hover:text-[#171717] truncate block w-full"
                                           title="點擊帶入上次重量與次數"
                                         >
-                                          ({prevSet.weight}×{prevSet.reps})
+                                          {prevSet.weight} kg × {prevSet.reps}
                                         </button>
                                       ) : (
                                         <span className="text-[11px] text-[#CFCBC0]">—</span>
@@ -1989,7 +1989,7 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
                                             {h.date}
                                           </span>
                                           <span className="flex-1 min-w-0 break-words">
-                                            {h.sets.map((s) => `${s.weight}×${s.reps}`).join(', ')}
+                                            {h.sets.map((s) => `${s.weight} kg × ${s.reps}`).join(', ')}
                                             {h.remark ? (
                                               <span className="text-[#78716C]"> · {h.remark}</span>
                                             ) : null}
