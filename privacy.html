@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>FitTracker — 私隱政策 / Privacy Policy</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang HK", sans-serif;
+        background: #F5F5F1;
+        color: #171717;
+        line-height: 1.65;
+        padding: calc(env(safe-area-inset-top, 20px) + 24px) 20px calc(env(safe-area-inset-bottom, 20px) + 40px);
+      }
+      main {
+        max-width: 680px;
+        margin: 0 auto;
+        background: #FAF9F6;
+        border: 1px solid #CFCBC0;
+        border-radius: 6px;
+        padding: 24px;
+      }
+      h1 { font-size: 20px; margin: 0 0 6px; }
+      h2 { font-size: 15px; margin: 24px 0 8px; padding-bottom: 4px; border-bottom: 1px solid #DCDAD2; }
+      p, li { font-size: 14px; color: #3D3A36; }
+      .meta { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: #78716C; margin-bottom: 20px; }
+      a { color: #171717; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>FitTracker 私隱政策（Privacy Policy）</h1>
+      <p class="meta">生效日期 / Effective Date: 2026-12-19</p>
+
+      <h2>1. 資料儲存（Local-First Storage）</h2>
+      <p>
+        FitTracker 預設採用純本機儲存設計。你的飲食紀錄、訓練日誌、體重、睡眠及自訂器材封面相只會儲存在你的裝置內（IndexedDB / LocalStorage），我們不會將這些個人資料上傳到開發者伺服器或出售給任何第三方。
+      </p>
+
+      <h2>2. 可選第三方服務（Optional Services）</h2>
+      <ul>
+        <li><strong>AI 營養／器材辨識：</strong>只有在你主動點擊「AI 估算」或「AI 影機認型號」並自行設定 API Key 時，你輸入的文字或經壓縮的相片才會傳送至你選擇的 AI 服務供應商進行即時分析。</li>
+        <li><strong>雲端備份：</strong>只有在你主動啟用並輸入個人同步憑證後，備份檔案才會直接加密同步到你本人擁有的儲存空間。</li>
+      </ul>
+
+      <h2>3. 裝置權限（Device Permissions）</h2>
+      <ul>
+        <li><strong>相機與相簿：</strong>只用於拍攝或選取食物相片（營養估算）、營養標籤及健身器材實拍封面。</li>
+        <li><strong>健康資料（Apple Health / HealthKit，如已啟用）：</strong>只用於讀取／同步你的體重、睡眠時數及活動熱量消耗，絕不用作廣告或資料轉售。</li>
+      </ul>
+
+      <h2>4. 刪除你的資料（Data Deletion）</h2>
+      <p>
+        你可以隨時在 App 內「<strong>設定 → 資料與私隱 → 清除所有本機資料</strong>」一次過永久刪除裝置上的所有紀錄，或直接刪除 App 以移除本機資料。
+      </p>
+
+      <h2>5. Summary (English)</h2>
+      <p>
+        FitTracker is a local-first nutrition and strength training tracker. All logs, body metrics, and custom machine photos stay on your device unless you explicitly opt into optional backup or AI estimation features. You may permanently delete all local data anytime under <em>Settings → Data &amp; Privacy → Clear All Local Data</em>.
+      </p>
+
+      <h2>6. 聯絡我們（Support &amp; Contact）</h2>
+      <p>
+        如對私隱政策或 App 功能有任何查詢，請透過 GitHub Issues 聯絡：
+        <a href="https://github.com/0xckhong/fittracker/issues" target="_blank" rel="noopener noreferrer">github.com/0xckhong/fittracker/issues</a>
+      </p>
+    </main>
+  </body>
+</html>
