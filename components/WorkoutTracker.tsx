@@ -34,6 +34,15 @@ import {
   getSeatNoteForExercise,
   inferAtlasMuscleFromName,
 } from '../machineCatalog';
+import {
+  DIAGRAM_CATEGORY_LABELS,
+  DiagramCategory,
+  EXERCISE_DIAGRAMS,
+  buildExerciseGooglePhotoUrl,
+  buildExerciseYouTubeUrl,
+  normalizeExerciseVisualKey,
+  resolveExerciseDiagram,
+} from '../exerciseVisuals';
 import { storage } from '../services/storage';
 import {
   cancelRestNotification,
@@ -91,9 +100,44 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
   const [swappingExerciseId, setSwappingExerciseId] = useState<string | null>(null);
   const [swapMigrateHistory, setSwapMigrateHistory] = useState<boolean>(false);
   const [trainPane, setTrainPane] = useState<'day' | 'atlas' | 'week'>('day');
-  const [previewCatalogItem, setPreviewCatalogItem] = useState<GymCatalogItem | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<{
+    exerciseName: string;
+    exerciseType: ExerciseType;
+    catalogItem?: GymCatalogItem;
+  } | null>(null);
+  const [previewTab, setPreviewTab] = useState<'diagram' | 'machine'>('diagram');
+  const [showDiagramPicker, setShowDiagramPicker] = useState(false);
+  const [diagramPickerCategory, setDiagramPickerCategory] = useState<DiagramCategory | 'ALL'>('ALL');
+  const [diagramPickerQuery, setDiagramPickerQuery] = useState('');
   const [localMachinePhotos, setLocalMachinePhotos] = useState<Record<string, string>>({});
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>({});
+
+  const openExercisePreview = (
+    exerciseName: string,
+    exerciseType: ExerciseType,
+    catalogItem?: GymCatalogItem
+  ) => {
+    hapticLight();
+    setPreviewTarget({ exerciseName, exerciseType, catalogItem });
+    setPreviewTab('diagram');
+    setShowDiagramPicker(false);
+    setDiagramPickerCategory('ALL');
+    setDiagramPickerQuery('');
+  };
+
+  const setExerciseDiagramOverride = (exerciseName: string, slug: string | null) => {
+    const key = normalizeExerciseVisualKey(exerciseName);
+    if (!key) return;
+    handleUpdateGymPrefs((prev) => {
+      const next = { ...(prev.exerciseDiagramOverrides || {}) };
+      if (slug) {
+        next[key] = slug;
+      } else {
+        delete next[key];
+      }
+      return { ...prev, exerciseDiagramOverrides: next };
+    });
+  };
 
   // Built-in Workout Rest Timer (wall-clock driven + iOS native Local Notifications & Haptics)
   const [restTotalSec, setRestTotalSec] = useState<number>(90);
@@ -1164,38 +1208,35 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
                         ? findCatalogItemByExerciseName(shownName, appSettings?.gymPrefs) ||
                           findCatalogItemByExerciseName(ex.name, appSettings?.gymPrefs)
                         : undefined;
-                    const matchedVis = matchedCat ? getMachineVisualMeta(matchedCat) : undefined;
-                    const customPhoto = matchedCat ? localMachinePhotos[matchedCat.id] : undefined;
+                    const { diagram: exDiagram } = resolveExerciseDiagram(shownName, {
+                      exerciseType: ex.type,
+                      catalogItem: matchedCat,
+                      overrides: appSettings?.gymPrefs?.exerciseDiagramOverrides,
+                    });
 
                     return (
                       <div
                         key={ex.id}
                         className="w-full px-3 py-2 hover:bg-[#ECEBE4]/60 transition-colors flex items-start justify-between gap-2.5"
                       >
-                        <div className="flex items-start gap-2 min-w-0 flex-1">
-                          <span className="font-mono text-xs text-[#78716C] pt-0.5 shrink-0">
+                        <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                          <span className="font-mono text-xs text-[#78716C] pt-1 shrink-0">
                             {String(idx + 1).padStart(2, '0')}
                           </span>
-                          {matchedCat && matchedVis && (
-                            <button
-                              type="button"
-                              onClick={() => setPreviewCatalogItem(matchedCat)}
-                              className="w-9 h-9 shrink-0 rounded border border-[#DCD8CE] hover:border-[#171717] bg-[#FAF9F6] overflow-hidden"
-                              title="點擊查看器械外觀圖及認機特徵"
-                            >
-                              <img
-                                src={customPhoto || matchedVis.imageUrl}
-                                alt={matchedCat.name}
-                                loading="lazy"
-                                className={
-                                  customPhoto
-                                    ? 'w-full h-full object-cover block'
-                                    : 'w-full h-full object-contain p-0.5 block'
-                                }
-                                style={customPhoto ? undefined : { mixBlendMode: 'multiply' }}
-                              />
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => openExercisePreview(shownName, ex.type, matchedCat)}
+                            className="w-11 h-11 shrink-0 rounded border border-[#DCD8CE] hover:border-[#171717] bg-[#FAF9F6] overflow-hidden"
+                            title="點擊放大 3D 動作示意圖、切換器械外觀或手動換圖"
+                          >
+                            <img
+                              src={exDiagram.imageUrl}
+                              alt={exDiagram.labelZh}
+                              loading="lazy"
+                              className="w-full h-full object-contain p-0.5 block"
+                              style={{ mixBlendMode: 'multiply' }}
+                            />
+                          </button>
                           <button
                             type="button"
                             onClick={() => openSession(session)}
@@ -1709,10 +1750,11 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
                         ex.type === 'strength'
                           ? findCatalogItemByExerciseName(ex.name, appSettings?.gymPrefs)
                           : undefined;
-                      const matchedVis = matchedCat ? getMachineVisualMeta(matchedCat) : undefined;
-                      const customPhoto = matchedCat
-                        ? localMachinePhotos[matchedCat.id]
-                        : undefined;
+                      const { diagram: exDiagram } = resolveExerciseDiagram(ex.name, {
+                        exerciseType: ex.type,
+                        catalogItem: matchedCat,
+                        overrides: appSettings?.gymPrefs?.exerciseDiagramOverrides,
+                      });
 
                       return (
                         <div
@@ -1721,30 +1763,24 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
                         >
                           {/* Exercise Title & Controls (2 clean compact rows so full machine names never truncate early) */}
                           <div className="space-y-1">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-2">
                               <span className="font-mono text-xs font-bold text-[#78716C] shrink-0">
                                 {String(index + 1).padStart(2, '0')}
                               </span>
-                              {matchedCat && matchedVis && (
-                                <button
-                                  type="button"
-                                  onClick={() => setPreviewCatalogItem(matchedCat)}
-                                  className="w-9 h-9 shrink-0 rounded border border-[#DCD8CE] hover:border-[#171717] bg-[#FAF9F6] overflow-hidden"
-                                  title="點擊放大查看器械外觀圖"
-                                >
-                                  <img
-                                    src={customPhoto || matchedVis.imageUrl}
-                                    alt={matchedCat.name}
-                                    loading="lazy"
-                                    className={
-                                      customPhoto
-                                        ? 'w-full h-full object-cover block'
-                                        : 'w-full h-full object-contain p-0.5 block'
-                                    }
-                                    style={customPhoto ? undefined : { mixBlendMode: 'multiply' }}
-                                  />
-                                </button>
-                              )}
+                              <button
+                                type="button"
+                                onClick={() => openExercisePreview(ex.name, ex.type, matchedCat)}
+                                className="w-11 h-11 shrink-0 rounded border border-[#DCD8CE] hover:border-[#171717] bg-[#FAF9F6] overflow-hidden"
+                                title="點擊放大 3D 動作示意圖、切換器械外觀或手動換圖"
+                              >
+                                <img
+                                  src={exDiagram.imageUrl}
+                                  alt={exDiagram.labelZh}
+                                  loading="lazy"
+                                  className="w-full h-full object-contain p-0.5 block"
+                                  style={{ mixBlendMode: 'multiply' }}
+                                />
+                              </button>
                               <input
                                 type="text"
                                 inputMode="text"
@@ -2535,72 +2571,254 @@ export const WorkoutTracker: React.FC<WorkoutTrackerProps> = ({
         </div>
       )}
 
-      {/* QUICK MACHINE VISUAL PREVIEW MODAL FROM WORKOUT CARDS / SESSION EDITOR */}
-      {previewCatalogItem && (() => {
-        const pVis = getMachineVisualMeta(previewCatalogItem);
-        const pCustomPhoto = localMachinePhotos[previewCatalogItem.id];
+      {/* DUAL-MODE 3D EXERCISE DIAGRAM & MACHINE PREVIEW + MANUAL PICKER MODAL */}
+      {previewTarget && (() => {
+        const pCat = previewTarget.catalogItem;
+        const pVis = pCat ? getMachineVisualMeta(pCat) : undefined;
+        const pCustomPhoto = pCat ? localMachinePhotos[pCat.id] : undefined;
+        const { diagram: pDiagram, isOverridden: pIsOverridden } = resolveExerciseDiagram(
+          previewTarget.exerciseName,
+          {
+            exerciseType: previewTarget.exerciseType,
+            catalogItem: pCat,
+            overrides: appSettings?.gymPrefs?.exerciseDiagramOverrides,
+          }
+        );
+        const pSeat = getSeatNoteForExercise(previewTarget.exerciseName, appSettings?.gymPrefs);
+        const showingMachine = previewTab === 'machine' && Boolean(pVis);
+        const filteredPicker = EXERCISE_DIAGRAMS.filter((d) => {
+          if (diagramPickerCategory !== 'ALL' && d.category !== diagramPickerCategory) return false;
+          const q = diagramPickerQuery.trim().toLowerCase();
+          if (!q) return true;
+          return (
+            d.labelZh.toLowerCase().includes(q) ||
+            d.labelEn.toLowerCase().includes(q) ||
+            d.musclesZh.toLowerCase().includes(q) ||
+            d.slug.includes(q)
+          );
+        });
+
         return (
           <div
             className="fixed inset-0 z-[360] bg-[#171717]/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
-            onClick={() => setPreviewCatalogItem(null)}
+            onClick={() => setPreviewTarget(null)}
           >
             <div
-              className="w-full sm:max-w-sm max-h-[88dvh] bg-[#F5F5F1] border border-[#171717] sm:rounded-md flex flex-col overflow-hidden"
+              className="w-full sm:max-w-md max-h-[90dvh] bg-[#F5F5F1] border border-[#171717] sm:rounded-md flex flex-col overflow-hidden"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="px-3.5 py-2.5 border-b border-[#171717] bg-[#FAF9F6] flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="font-mono text-[10px] text-[#78716C]">
-                    {previewCatalogItem.brand} · {previewCatalogItem.series} · {previewCatalogItem.code}
+                  <p className="font-mono text-[10px] text-[#78716C] truncate">
+                    {pCat
+                      ? `${pCat.brand} · ${pCat.series} · ${pCat.code}`
+                      : `${DIAGRAM_CATEGORY_LABELS[pDiagram.category]} · 3D 動作示意圖`}
                   </p>
                   <h3 className="text-sm font-bold text-[#171717] truncate">
-                    {previewCatalogItem.name}
+                    {previewTarget.exerciseName}
                   </h3>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setPreviewCatalogItem(null)}
+                  onClick={() => setPreviewTarget(null)}
                   className="p-1 text-[#57534E] hover:text-[#171717] shrink-0"
-                  aria-label="關閉器械圖"
+                  aria-label="關閉示意圖"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               <div className="p-3.5 space-y-3 overflow-y-auto text-xs">
-                <div className="w-full max-w-[250px] mx-auto aspect-square rounded border border-[#DCD8CE] bg-[#FAF9F6] overflow-hidden flex items-center justify-center">
-                  <img
-                    src={pCustomPhoto || pVis.imageUrl}
-                    alt={previewCatalogItem.name}
-                    className={
-                      pCustomPhoto
-                        ? 'w-full h-full object-cover block'
-                        : 'w-full h-full object-contain p-2 block'
-                    }
-                    style={pCustomPhoto ? undefined : { mixBlendMode: 'multiply' }}
-                  />
+                {/* Dual-mode switch: 3D Exercise Diagram vs Gym Machine / Real Photo */}
+                {pVis && (
+                  <div className="grid grid-cols-2 border border-[#CFCBC0] rounded p-0.5 bg-[#ECEBE4] text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewTab('diagram')}
+                      className={`py-1 rounded-sm font-semibold transition-colors ${
+                        previewTab === 'diagram'
+                          ? 'bg-[#171717] text-[#F5F5F1]'
+                          : 'text-[#57534E] hover:text-[#171717]'
+                      }`}
+                    >
+                      3D 動作示意圖
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewTab('machine')}
+                      className={`py-1 rounded-sm font-semibold transition-colors ${
+                        previewTab === 'machine'
+                          ? 'bg-[#171717] text-[#F5F5F1]'
+                          : 'text-[#57534E] hover:text-[#171717]'
+                      }`}
+                    >
+                      {pCustomPhoto ? '實拍認機相' : '器械外觀圖'}
+                    </button>
+                  </div>
+                )}
+
+                {/* Main Square Artwork Frame */}
+                <div className="w-full max-w-[260px] mx-auto aspect-square rounded border border-[#DCD8CE] bg-[#FAF9F6] overflow-hidden flex items-center justify-center relative">
+                  {showingMachine && pVis ? (
+                    <img
+                      src={pCustomPhoto || pVis.imageUrl}
+                      alt={pCat?.name || previewTarget.exerciseName}
+                      className={
+                        pCustomPhoto
+                          ? 'w-full h-full object-cover block'
+                          : 'w-full h-full object-contain p-2 block'
+                      }
+                      style={pCustomPhoto ? undefined : { mixBlendMode: 'multiply' }}
+                    />
+                  ) : (
+                    <img
+                      src={pDiagram.imageUrl}
+                      alt={pDiagram.labelZh}
+                      className="w-full h-full object-contain p-1.5 block"
+                      style={{ mixBlendMode: 'multiply' }}
+                    />
+                  )}
+                  <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 font-mono text-[10px] bg-[#171717]/80 text-[#FAF9F6] rounded-sm">
+                    {showingMachine
+                      ? pCustomPhoto
+                        ? '本機實拍封面'
+                        : '器械外觀圖'
+                      : pIsOverridden
+                      ? '已手動鎖定'
+                      : '3D 動作圖'}
+                  </span>
                 </div>
 
+                {/* Active Muscles & Machine Recognition Cue */}
                 <div className="p-2.5 border border-[#DCDAD2] bg-[#FAF9F6] rounded space-y-1">
-                  <p className="font-bold text-[#171717] text-[13px]">{previewCatalogItem.zh}</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-bold text-[#171717] text-[13px] truncate">
+                      {showingMachine && pCat ? pCat.zh : pDiagram.labelZh}
+                    </p>
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-sm bg-[#FDEBEC] text-[#B83B2A] font-semibold shrink-0">
+                      {DIAGRAM_CATEGORY_LABELS[pDiagram.category]}
+                    </span>
+                  </div>
                   <p className="text-[#57534E] leading-relaxed">
-                    <span className="font-semibold text-[#171717]">認機特徵：</span>
-                    {pVis.visualCue}
+                    <span className="font-semibold text-[#171717]">主發力肌群：</span>
+                    {pDiagram.musclesZh}
                   </p>
+                  {pVis && (
+                    <p className="text-[#57534E] leading-relaxed">
+                      <span className="font-semibold text-[#171717]">認機特徵：</span>
+                      {pVis.visualCue}
+                    </p>
+                  )}
+                  {pSeat && (
+                    <p className="font-mono text-[11px] text-[#2E5A36]">
+                      座椅／格數備註：{pSeat}
+                    </p>
+                  )}
                 </div>
 
+                {/* Manual Diagram Override Controls */}
+                <div className="border border-[#DCDAD2] bg-[#FAF9F6] rounded p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowDiagramPicker((v) => !v)}
+                      className="text-xs font-semibold text-[#171717] underline"
+                    >
+                      {showDiagramPicker ? '收起配圖庫' : '手動換配圖（從 3D 動作庫自選）'}
+                    </button>
+                    {pIsOverridden && (
+                      <button
+                        type="button"
+                        onClick={() => setExerciseDiagramOverride(previewTarget.exerciseName, null)}
+                        className="font-mono text-[11px] text-[#9F2F2D] underline"
+                      >
+                        恢復自動配對
+                      </button>
+                    )}
+                  </div>
+
+                  {showDiagramPicker && (
+                    <div className="space-y-2 pt-1.5 border-t border-[#DCDAD2]">
+                      <div className="flex flex-wrap gap-1">
+                        {(['ALL', 'Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Core', 'Cardio'] as const).map(
+                          (cat) => (
+                            <button
+                              key={cat}
+                              type="button"
+                              onClick={() => setDiagramPickerCategory(cat)}
+                              className={`px-2 py-0.5 rounded-sm text-[11px] font-medium border ${
+                                diagramPickerCategory === cat
+                                  ? 'bg-[#171717] text-[#F5F5F1] border-[#171717]'
+                                  : 'bg-[#F5F5F1] text-[#57534E] border-[#CFCBC0]'
+                              }`}
+                            >
+                              {DIAGRAM_CATEGORY_LABELS[cat]}
+                            </button>
+                          )
+                        )}
+                      </div>
+                      <input
+                        type="text"
+                        value={diagramPickerQuery}
+                        onChange={(e) => setDiagramPickerQuery(e.target.value)}
+                        placeholder="搜尋動作中英文（如 pulldown / 側平舉 / 飛鳥）"
+                        className="w-full px-2.5 py-1.5 bg-[#F5F5F1] border border-[#CFCBC0] focus:border-[#171717] rounded text-xs outline-none"
+                      />
+                      <div className="grid grid-cols-3 gap-1.5 max-h-52 overflow-y-auto pr-0.5">
+                        {filteredPicker.map((d) => {
+                          const selected = d.slug === pDiagram.slug;
+                          return (
+                            <button
+                              key={d.slug}
+                              type="button"
+                              onClick={() => {
+                                hapticLight();
+                                setExerciseDiagramOverride(previewTarget.exerciseName, d.slug);
+                                setPreviewTab('diagram');
+                                setShowDiagramPicker(false);
+                              }}
+                              className={`p-1 rounded border text-left transition-colors ${
+                                selected
+                                  ? 'border-[#171717] bg-[#ECEBE4]'
+                                  : 'border-[#DCDAD2] bg-[#FAF9F6] hover:border-[#171717]'
+                              }`}
+                            >
+                              <div className="aspect-square w-full bg-[#FAF9F6] rounded-sm overflow-hidden flex items-center justify-center">
+                                <img
+                                  src={d.imageUrl}
+                                  alt={d.labelZh}
+                                  loading="lazy"
+                                  className="w-full h-full object-contain block"
+                                  style={{ mixBlendMode: 'multiply' }}
+                                />
+                              </div>
+                              <p className="text-[10px] font-medium text-[#171717] leading-tight mt-1 line-clamp-2">
+                                {d.labelZh}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Official Google Photos & YouTube Demo */}
                 <div className="grid grid-cols-2 gap-2">
                   <a
-                    href={pVis.googlePhotoUrl}
+                    href={
+                      pVis?.googlePhotoUrl ||
+                      buildExerciseGooglePhotoUrl(previewTarget.exerciseName, pCat)
+                    }
                     target="_blank"
                     rel="noopener noreferrer"
                     className="py-2 px-2.5 border border-[#171717] bg-[#FAF9F6] hover:bg-[#ECEBE4] text-[#171717] rounded font-semibold flex items-center justify-center gap-1"
                   >
-                    <span>Google 官方真機相</span>
+                    <span>Google 參考圖</span>
                     <ExternalLink className="w-3 h-3 shrink-0" />
                   </a>
                   <a
-                    href={previewCatalogItem.videoUrl}
+                    href={buildExerciseYouTubeUrl(previewTarget.exerciseName, pCat)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="py-2 px-2.5 border border-[#CFCBC0] bg-[#FAF9F6] hover:bg-[#ECEBE4] text-[#171717] rounded font-semibold flex items-center justify-center gap-1"

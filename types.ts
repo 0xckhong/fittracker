@@ -192,6 +192,8 @@ export interface GymPreferences {
   customBranches?: CustomGymBranch[];
   /** AI-scanned or manually added custom commercial machines (text only, no base64 images) */
   customMachines?: CustomGymMachine[];
+  /** Optional manual override mapping normalized lowercase exercise name -> 3D diagram slug */
+  exerciseDiagramOverrides?: Record<string, string>;
 }
 
 export interface GoalCycleConfig {
@@ -332,6 +334,10 @@ export function mergeGymPrefs(
     seatNotes: { ...(current.seatNotes || {}), ...(incoming.seatNotes || {}) },
     customBranches,
     customMachines,
+    exerciseDiagramOverrides: {
+      ...(current.exerciseDiagramOverrides || {}),
+      ...(incoming.exerciseDiagramOverrides || {}),
+    },
   };
 }
 

@@ -16,6 +16,7 @@ import {
   isMachineStarredInBranch,
   toggleMachineStarForBranch,
 } from '../machineCatalog';
+import { resolveExerciseDiagram } from '../exerciseVisuals';
 import {
   identifyGymMachineFromPhoto,
   identifyGymMachineFromText,
@@ -148,6 +149,7 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
   // Local Machine Cover Photos (stored strictly in local IndexedDB, excluded from <1 MB cloud backups) & Zoom Preview Modal
   const [localPhotos, setLocalPhotos] = useState<Record<string, string>>({});
   const [previewItem, setPreviewItem] = useState<GymCatalogItem | null>(null);
+  const [previewMode, setPreviewMode] = useState<'diagram' | 'machine'>('diagram');
   const [coverPhotoError, setCoverPhotoError] = useState<string | null>(null);
   const [isCoverBusy, setIsCoverBusy] = useState(false);
   const coverPhotoInputRef = useRef<HTMLInputElement>(null);
@@ -180,6 +182,7 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
       const targetId = previewItem.id;
       const nextMap = { ...localPhotos, [targetId]: thumb };
       setLocalPhotos(nextMap);
+      setPreviewMode('machine');
       await storage.set(LOCAL_MACHINE_PHOTOS_KEY, nextMap);
     } catch (err: any) {
       setCoverPhotoError(String(err?.message || '儲存封面相失敗'));
@@ -931,6 +934,11 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
                 );
                 const visual = getMachineVisualMeta(item);
                 const customPhoto = localPhotos[item.id];
+                const { diagram: itemDiagram } = resolveExerciseDiagram(item.workoutName, {
+                  exerciseType: 'strength',
+                  catalogItem: item,
+                  overrides: gymPrefs?.exerciseDiagramOverrides,
+                });
 
                 return (
                   <div
@@ -938,29 +946,26 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
                     className="border border-[#CFCBC0] bg-[#FAF9F6] rounded p-2.5 space-y-2"
                   >
                     <div className="flex items-start gap-2.5">
-                      {/* Left Clickable Machine / Free-Weight Visual Thumbnail */}
+                      {/* Left Clickable 3D Exercise Diagram Thumbnail (click to inspect / switch to machine photo) */}
                       <button
                         type="button"
                         onClick={() => {
                           setCoverPhotoError(null);
+                          setPreviewMode('diagram');
                           setPreviewItem(item);
                         }}
                         className="w-[74px] h-[74px] sm:w-[82px] sm:h-[82px] shrink-0 rounded border border-[#DCD8CE] hover:border-[#171717] bg-[#FAF9F6] relative overflow-hidden group transition-colors"
-                        title="點擊放大器械圖及查看認機特徵"
+                        title="點擊放大 3D 動作示意圖及切換器械外觀／實拍相"
                       >
                         <img
-                          src={customPhoto || visual.imageUrl}
-                          alt={item.name}
+                          src={itemDiagram.imageUrl}
+                          alt={itemDiagram.labelZh}
                           loading="lazy"
-                          className={
-                            customPhoto
-                              ? 'w-full h-full object-cover block'
-                              : 'w-full h-full object-contain p-1 block'
-                          }
-                          style={customPhoto ? undefined : { mixBlendMode: 'multiply' }}
+                          className="w-full h-full object-contain p-1 block"
+                          style={{ mixBlendMode: 'multiply' }}
                         />
                         <span className="absolute bottom-0 right-0 px-1 py-0.5 font-mono text-[9px] leading-none bg-[#171717]/75 text-[#FAF9F6]">
-                          {customPhoto ? '實拍' : '放大'}
+                          {customPhoto ? '3D·實拍' : '3D'}
                         </span>
                       </button>
 
@@ -1346,10 +1351,15 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
         </div>
       )}
 
-      {/* Zoom / Machine Visual Inspection & Local Cover Photo Modal */}
+      {/* Zoom / Dual-Mode 3D Exercise Diagram & Machine Cover Photo Modal */}
       {previewItem && (() => {
         const pVisual = getMachineVisualMeta(previewItem);
         const pCustomPhoto = localPhotos[previewItem.id];
+        const { diagram: pDiagram } = resolveExerciseDiagram(previewItem.workoutName, {
+          exerciseType: 'strength',
+          catalogItem: previewItem,
+          overrides: gymPrefs?.exerciseDiagramOverrides,
+        });
         const pBadge = LOAD_BADGE_STYLE[previewItem.load] || LOAD_BADGE_STYLE.pin;
         const pQueued = queuedIds.includes(previewItem.id);
         const pIsCurrentSwap =
@@ -1359,6 +1369,7 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
         const pInModal = alreadyInSessionNames.some(
           (n) => n.toLowerCase() === previewItem.workoutName.toLowerCase()
         );
+        const showingMachine = previewMode === 'machine';
 
         return (
           <div
@@ -1400,20 +1411,59 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
               </div>
 
               <div className="p-3.5 space-y-3 overflow-y-auto text-xs">
+                {/* Dual-Mode Toggle: 3D Exercise Diagram vs Machine Illustration / Real Gym Photo */}
+                <div className="grid grid-cols-2 border border-[#CFCBC0] rounded p-0.5 bg-[#ECEBE4] text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewMode('diagram')}
+                    className={`py-1 rounded-sm font-semibold transition-colors ${
+                      previewMode === 'diagram'
+                        ? 'bg-[#171717] text-[#F5F5F1]'
+                        : 'text-[#57534E] hover:text-[#171717]'
+                    }`}
+                  >
+                    3D 動作示意圖
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewMode('machine')}
+                    className={`py-1 rounded-sm font-semibold transition-colors ${
+                      previewMode === 'machine'
+                        ? 'bg-[#171717] text-[#F5F5F1]'
+                        : 'text-[#57534E] hover:text-[#171717]'
+                    }`}
+                  >
+                    {pCustomPhoto ? '實拍認機相' : '器械外觀圖'}
+                  </button>
+                </div>
+
                 {/* Large Artwork / Real Photo Frame */}
                 <div className="w-full max-w-[268px] mx-auto aspect-square rounded border border-[#DCD8CE] bg-[#FAF9F6] overflow-hidden flex items-center justify-center relative">
-                  <img
-                    src={pCustomPhoto || pVisual.imageUrl}
-                    alt={previewItem.name}
-                    className={
-                      pCustomPhoto
-                        ? 'w-full h-full object-cover block'
-                        : 'w-full h-full object-contain p-2 block'
-                    }
-                    style={pCustomPhoto ? undefined : { mixBlendMode: 'multiply' }}
-                  />
+                  {showingMachine ? (
+                    <img
+                      src={pCustomPhoto || pVisual.imageUrl}
+                      alt={previewItem.name}
+                      className={
+                        pCustomPhoto
+                          ? 'w-full h-full object-cover block'
+                          : 'w-full h-full object-contain p-2 block'
+                      }
+                      style={pCustomPhoto ? undefined : { mixBlendMode: 'multiply' }}
+                    />
+                  ) : (
+                    <img
+                      src={pDiagram.imageUrl}
+                      alt={pDiagram.labelZh}
+                      className="w-full h-full object-contain p-1.5 block"
+                      style={{ mixBlendMode: 'multiply' }}
+                    />
+                  )}
                   <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 font-mono text-[10px] bg-[#171717]/80 text-[#FAF9F6] rounded-sm">
-                    {pCustomPhoto ? '本機實拍封面' : '結構及發力方向圖'}
+                    {showingMachine
+                      ? pCustomPhoto
+                        ? '本機實拍封面'
+                        : '器械外觀圖'
+                      : '3D 動作圖'}
                   </span>
                 </div>
 
@@ -1425,6 +1475,10 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
                       {ATLAS_MUSCLE_MAP[previewItem.muscle]?.label}
                     </span>
                   </div>
+                  <p className="text-[#57534E] leading-relaxed">
+                    <span className="font-semibold text-[#171717]">主發力肌群：</span>
+                    {pDiagram.musclesZh}
+                  </p>
                   <p className="text-[#57534E] leading-relaxed">
                     <span className="font-semibold text-[#171717]">認機特徵：</span>
                     {pVisual.visualCue}
