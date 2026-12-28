@@ -68,11 +68,12 @@ export const EXERCISE_DIAGRAMS: ExerciseDiagramMeta[] = [
   mk('chest-dips-parallel-bars', '雙槓臂屈伸', 'Parallel Bar Chest Dips', 'Chest', '下胸・前束・三頭肌'),
   mk('push-ups', '標準掌上壓', 'Push-Ups', 'Chest', '胸大肌・三頭肌・前束'),
 
-  // ==================== BACK (16) ====================
+  // ==================== BACK (21) ====================
   mk('lat-pulldown-wide', '寬握高位下拉', 'Lat Pulldown (Wide Grip)', 'Back', '背闊肌・大圓肌'),
   mk('lat-pulldown-close', '窄握 V 把高位下拉', 'Lat Pulldown (Close Grip)', 'Back', '下背闊肌・中背'),
   mk('single-arm-lat-pulldown', '單臂獨立下拉機', 'Single-Arm Lat Pulldown Machine', 'Back', '單側背闊肌'),
   mk('pull-up-wide', '寬握引體上升', 'Pull Up (Wide Grip)', 'Back', '背闊肌・大圓肌・上背'),
+  mk('chin-up-supinated', '反握引體上升', 'Chin-Up (Supinated Grip)', 'Back', '背闊肌・肱二頭肌'),
   mk('assisted-pull-up-machine', '輔助引體上升機', 'Assisted Pull-Up Machine', 'Back', '背闊肌・上背'),
   mk('straight-arm-cable-pulldown', '龍門架直臂下壓', 'Straight-Arm Cable Pulldown', 'Back', '背闊肌孤立'),
   mk('seated-machine-row-vertical', '坐姿器械划船（直握）', 'Seated Machine Row (Vertical Grip)', 'Back', '背闊肌・中斜方肌'),
@@ -83,10 +84,14 @@ export const EXERCISE_DIAGRAMS: ExerciseDiagramMeta[] = [
   mk('seated-cable-row', '坐姿龍門架划船', 'Seated Cable Row', 'Back', '背闊肌・菱形肌・中斜方'),
   mk('single-arm-cable-row', '單臂坐姿龍門架划船', 'Single-Arm Seated Cable Row', 'Back', '單側背闊肌・中背'),
   mk('tbar-row-chest-supported', '俯臥支撐 T-Bar 划船', 'Chest-Supported T-Bar Row', 'Back', '中斜方肌・菱形肌・背闊'),
+  mk('barbell-bent-over-row', '俯身槓鈴划船', 'Barbell Bent-Over Row', 'Back', '背闊肌・菱形肌・中斜方'),
+  mk('single-arm-dumbbell-row', '單手扶凳啞鈴划船', 'Single-Arm Dumbbell Row', 'Back', '單側背闊肌・菱形肌'),
+  mk('chest-supported-dumbbell-row', '上斜凳胸托啞鈴划船', 'Chest-Supported Dumbbell Row', 'Back', '中背・菱形肌・後束'),
   mk('machine-pullover', '坐姿仰臥上拉機（Pullover）', 'Seated Pullover Machine', 'Back', '背闊肌・前鋸肌'),
   mk('back-extension-machine', '45° 羅馬椅背伸展', 'Back Extension', 'Back', '豎脊肌・下背・臀大肌'),
+  mk('barbell-conventional-deadlift', '傳統槓鈴硬舉', 'Conventional Barbell Deadlift', 'Back', '豎脊肌・臀大肌・膕繩肌・斜方'),
 
-  // ==================== SHOULDERS (12) ====================
+  // ==================== SHOULDERS (13) ====================
   mk('dumbbell-lateral-raise', '啞鈴側平舉', 'Dumbbell Lateral Raise', 'Shoulders', '中束三角肌'),
   mk('cable-lateral-raise', '龍門架單手側平舉', 'Cable Lateral Raise', 'Shoulders', '單側中束三角肌'),
   mk('standing-lateral-raise-machine', '企身側平舉機（Multi Flight）', 'Standing Lateral Raise Machine', 'Shoulders', '中束三角肌'),
@@ -95,23 +100,37 @@ export const EXERCISE_DIAGRAMS: ExerciseDiagramMeta[] = [
   mk('dumbbell-shoulder-press', '坐姿啞鈴推肩', 'Dumbbell Shoulder Press', 'Shoulders', '前束・中束三角肌'),
   mk('barbell-overhead-press', '站姿槓鈴肩推（OHP）', 'Barbell Overhead Press', 'Shoulders', '前束・中束三角肌・三頭肌'),
   mk('rear-delt-fly-machine', '反向蝴蝶機後束飛鳥', 'Rear Delt Fly Machine', 'Shoulders', '後束三角肌・中斜方'),
+  mk('cable-rear-delt-fly', '龍門架交叉後束飛鳥', 'Cable Rear Delt Cross Fly', 'Shoulders', '後束三角肌・菱形肌・中斜方'),
   mk('cable-face-pull', '龍門架拉面（Face Pull）', 'Cable Face Pull', 'Shoulders', '後束三角肌・中斜方・外旋肌'),
   mk('dumbbell-rear-delt-fly', '俯身啞鈴後束飛鳥', 'Dumbbell Rear Delt Fly', 'Shoulders', '後束三角肌・菱形肌'),
   mk('incline-dumbbell-rear-delt-fly', '上斜凳俯臥啞鈴後束飛鳥', 'Incline DB Rear Delt Fly', 'Shoulders', '後束三角肌・上背'),
   mk('single-arm-cable-front-raise', '龍門架單手前平舉', 'Single-Arm Cable Front Raise', 'Shoulders', '前束三角肌'),
 
-  // ==================== ARMS (7) ====================
+  // ==================== ARMS (14) ====================
   mk('cable-bicep-curl', '龍門架二頭彎舉', 'Cable Bicep Curl', 'Arms', '肱二頭肌'),
+  mk('bayesian-cable-curl', '身後拉長位單手龍門架彎舉', 'Bayesian Cable Curl', 'Arms', '肱二頭肌長頭'),
   mk('bicep-curl-machine', '牧師凳二頭彎舉機', 'Bicep Curl Machine', 'Arms', '肱二頭肌・肱肌'),
+  mk('ez-bar-bicep-curl', '曲桿／槓鈴站姿彎舉', 'EZ-Bar / Barbell Curl', 'Arms', '肱二頭肌'),
   mk('dumbbell-bicep-curl', '啞鈴二頭彎舉', 'Dumbbell Bicep Curl', 'Arms', '肱二頭肌'),
+  mk('incline-dumbbell-curl', '上斜凳仰臥啞鈴彎舉', 'Incline Dumbbell Curl', 'Arms', '肱二頭肌長頭'),
+  mk('dumbbell-hammer-curl', '啞鈴錘式彎舉', 'Dumbbell Hammer Curl', 'Arms', '肱肌・肱橈肌・二頭肌'),
+  mk('seated-dip-machine', '坐姿掛片三頭下壓機', 'Seated Tricep Dip Machine', 'Arms', '肱三頭肌'),
   mk('tricep-rope-pushdown', '龍門架繩索三頭下壓', 'Tricep Rope Pushdown', 'Arms', '肱三頭肌'),
   mk('cable-tricep-kickback', '龍門架三頭後伸（Kickback）', 'Cable Tricep Kickback', 'Arms', '肱三頭肌'),
   mk('dumbbell-skull-crusher', '仰臥啞鈴臂屈伸（Skull Crusher）', 'Dumbbell Skull Crusher', 'Arms', '肱三頭肌長頭・外側頭'),
   mk('cable-overhead-tricep-extension', '龍門架過頭三頭臂屈伸', 'Cable Overhead Tricep Extension', 'Arms', '肱三頭肌長頭'),
+  mk('dumbbell-overhead-tricep-extension', '頸後啞鈴過頭三頭臂屈伸', 'Dumbbell Overhead Tricep Extension', 'Arms', '肱三頭肌長頭'),
+  mk('seated-wrist-curl', '坐姿凳邊手腕彎舉', 'Seated Wrist Curl', 'Arms', '前臂屈肌群'),
 
-  // ==================== LEGS & GLUTES (10) ====================
+  // ==================== LEGS & GLUTES (15) ====================
+  mk('pendulum-squat-machine', '掛片鐘擺深蹲機', 'Pendulum Squat Machine', 'Legs', '股四頭肌・臀大肌'),
+  mk('hack-squat-machine', '45° 掛片哈克深蹲機', 'Hack Squat Machine', 'Legs', '股四頭肌・臀大肌'),
+  mk('belt-squat-machine', '掛片腰帶深蹲機', 'Belt Squat Machine', 'Legs', '股四頭肌・臀大肌'),
+  mk('barbell-back-squat', '槓鈴背深蹲', 'Barbell Back Squat', 'Legs', '股四頭肌・臀大肌'),
+  mk('barbell-front-squat', '槓鈴前深蹲', 'Barbell Front Squat', 'Legs', '股四頭肌・臀大肌・上背'),
   mk('bulgarian-split-squat-db', '啞鈴保加利亞分腿蹲', 'Bulgarian Split Squat (Dumbbell)', 'Legs', '股四頭肌・臀大肌'),
   mk('bulgarian-split-squat-smith', '史密夫保加利亞分腿蹲', 'Bulgarian Split Squat (Smith)', 'Legs', '股四頭肌・臀大肌'),
+  mk('dumbbell-walking-lunge', '啞鈴跨步弓箭步', 'Dumbbell Walking Lunge', 'Legs', '股四頭肌・臀大肌'),
   mk('leg-press-45', '45° 斜板腿推機', '45° Leg Press Machine', 'Legs', '股四頭肌・臀大肌'),
   mk('leg-extension-machine', '坐姿腿伸展機', 'Leg Extension Machine', 'Legs', '股四頭肌孤立'),
   mk('seated-leg-curl-machine', '坐姿腿彎舉機', 'Seated Leg Curl Machine', 'Legs', '膕繩肌（大腿後側）'),
@@ -119,7 +138,6 @@ export const EXERCISE_DIAGRAMS: ExerciseDiagramMeta[] = [
   mk('hip-abductor-machine', '坐姿髖外展機', 'Hip Abductor Machine', 'Legs', '臀中肌・臀外側'),
   mk('smith-hip-thrust', '史密夫臀推（Hip Thrust）', 'Hip Thrust (Smith Machine)', 'Legs', '臀大肌・膕繩肌'),
   mk('barbell-rdl', '槓鈴羅馬尼亞硬拉（RDL）', 'Barbell Romanian Deadlift', 'Legs', '膕繩肌・臀大肌'),
-  mk('barbell-back-squat', '槓鈴深蹲', 'Barbell Back Squat', 'Legs', '股四頭肌・臀大肌'),
 
   // ==================== CORE (2) ====================
   mk('hanging-leg-raise', '懸垂／羅馬架舉腿', 'Hanging / Vertical Leg Raise', 'Core', '腹直肌下腹・屈髖肌'),
@@ -157,7 +175,7 @@ const MUSCLE_FALLBACK_SLUG: Record<AtlasMuscleId, string> = {
   'lower-back': 'back-extension-machine',
   biceps: 'cable-bicep-curl',
   triceps: 'tricep-rope-pushdown',
-  forearms: 'dumbbell-bicep-curl',
+  forearms: 'seated-wrist-curl',
   abs: 'abdominal-crunch-machine',
   obliques: 'hanging-leg-raise',
   quads: 'leg-extension-machine',
@@ -225,7 +243,7 @@ function pickDiagramSlugByText(
       return 'dumbbell-rear-delt-fly';
     }
     if (s.includes('cable') || s.includes('龍門')) {
-      return 'cable-face-pull';
+      return 'cable-rear-delt-fly';
     }
     return 'rear-delt-fly-machine';
   }
@@ -338,6 +356,9 @@ function pickDiagramSlugByText(
     if (s.includes('assisted') || s.includes('machine') || s.includes('輔助')) {
       return 'assisted-pull-up-machine';
     }
+    if (s.includes('chin') || s.includes('supinated') || s.includes('underhand') || s.includes('反握')) {
+      return 'chin-up-supinated';
+    }
     return 'pull-up-wide';
   }
   if (s.includes('pulldown') || s.includes('pull down') || s.includes('下拉')) {
@@ -354,7 +375,16 @@ function pickDiagramSlugByText(
   }
   if (s.includes('row') || s.includes('划船')) {
     if (s.includes('high row') || s.includes('super high')) return 'high-row-machine';
-    if (s.includes('low row') || s.includes('dy row')) return 'low-row-machine';
+    if (s.includes('low row') || s.includes('dy row') || s.includes('d.y. row')) return 'low-row-machine';
+    if (s.includes('barbell') || s.includes('pendlay') || s.includes('槓鈴')) {
+      return 'barbell-bent-over-row';
+    }
+    if (s.includes('dumbbell') || s.includes('db') || s.includes('啞鈴')) {
+      if (s.includes('chest supported') || s.includes('chest-supported') || s.includes('incline') || s.includes('俯臥') || s.includes('雙啞鈴')) {
+        return 'chest-supported-dumbbell-row';
+      }
+      return 'single-arm-dumbbell-row';
+    }
     if (s.includes('cable') || s.includes('龍門')) {
       if (s.includes('single') || s.includes('one arm') || s.includes('unilateral') || s.includes('單臂') || s.includes('單手')) {
         return 'single-arm-cable-row';
@@ -370,7 +400,10 @@ function pickDiagramSlugByText(
     return 'seated-machine-row-vertical';
   }
 
-  // ---- 4. ARMS (TRICEPS & BICEPS) ----
+  // ---- 4. ARMS (TRICEPS, BICEPS & FOREARMS) ----
+  if (s.includes('wrist curl') || s.includes('wrist extension') || s.includes('腕彎舉') || s.includes('前臂')) {
+    return 'seated-wrist-curl';
+  }
   if (s.includes('kickback') || s.includes('後伸')) {
     return 'cable-tricep-kickback';
   }
@@ -378,7 +411,16 @@ function pickDiagramSlugByText(
     return 'dumbbell-skull-crusher';
   }
   if (s.includes('overhead') && (s.includes('tricep') || s.includes('extension') || s.includes('三頭'))) {
+    if (s.includes('dumbbell') || s.includes('db') || s.includes('啞鈴')) {
+      return 'dumbbell-overhead-tricep-extension';
+    }
     return 'cable-overhead-tricep-extension';
+  }
+  if (
+    (s.includes('triceps dip') || s.includes('tricep dip') || s.includes('seated dip') || s.includes('triceps press') || s.includes('坐姿三頭') || s.includes('坐姿掛片下壓')) &&
+    (s.includes('machine') || s.includes('seated') || s.includes('press') || s.includes('機') || catalogItem?.load === 'plate' || catalogItem?.load === 'pin')
+  ) {
+    return 'seated-dip-machine';
   }
   if (s.includes('pushdown') || s.includes('tricep') || s.includes('dip') || s.includes('三頭') || s.includes('下壓')) {
     return 'tricep-rope-pushdown';
@@ -387,16 +429,23 @@ function pickDiagramSlugByText(
     if (s.includes('leg curl') || s.includes('hamstring') || s.includes('腿彎舉')) {
       // handled in legs below
     } else {
-      if (s.includes('cable') || s.includes('bayesian') || s.includes('龍門')) return 'cable-bicep-curl';
+      if (s.includes('bayesian') || s.includes('behind-the-back') || s.includes('身後')) return 'bayesian-cable-curl';
+      if (s.includes('hammer') || s.includes('錘式')) return 'dumbbell-hammer-curl';
+      if (s.includes('cable') || s.includes('龍門')) return 'cable-bicep-curl';
       if (s.includes('machine') || s.includes('preacher') || s.includes('scott') || s.includes('牧師')) return 'bicep-curl-machine';
+      if (s.includes('incline') || s.includes('上斜')) return 'incline-dumbbell-curl';
+      if (s.includes('ez-bar') || s.includes('ez bar') || s.includes('barbell') || s.includes('曲桿') || s.includes('直槓')) return 'ez-bar-bicep-curl';
       return 'dumbbell-bicep-curl';
     }
   }
 
   // ---- 5. LEGS & GLUTES ----
-  if (s.includes('bulgarian') || s.includes('split squat') || s.includes('lunge') || s.includes('分腿蹲') || s.includes('弓步')) {
+  if (s.includes('bulgarian') || s.includes('split squat') || s.includes('分腿蹲')) {
     if (s.includes('smith') || s.includes('史密夫')) return 'bulgarian-split-squat-smith';
     return 'bulgarian-split-squat-db';
+  }
+  if (s.includes('lunge') || s.includes('弓箭步') || s.includes('弓步')) {
+    return 'dumbbell-walking-lunge';
   }
   if (s.includes('hip thrust') || s.includes('glute bridge') || s.includes('臀推')) {
     return 'smith-hip-thrust';
@@ -414,8 +463,23 @@ function pickDiagramSlugByText(
   if (s.includes('leg press') || s.includes('腿推') || s.includes('腳推') || s.includes('calf') || s.includes('提踵')) {
     return 'leg-press-45';
   }
-  if (s.includes('rdl') || s.includes('romanian') || s.includes('deadlift') || s.includes('stiff') || s.includes('硬拉')) {
+  if (s.includes('rdl') || s.includes('romanian') || s.includes('stiff') || s.includes('羅馬尼亞')) {
     return 'barbell-rdl';
+  }
+  if (s.includes('deadlift') || s.includes('硬舉') || s.includes('硬拉')) {
+    return 'barbell-conventional-deadlift';
+  }
+  if (s.includes('pendulum') || s.includes('鐘擺')) {
+    return 'pendulum-squat-machine';
+  }
+  if (s.includes('hack') || s.includes('v-squat') || s.includes('power squat') || s.includes('哈克')) {
+    return 'hack-squat-machine';
+  }
+  if (s.includes('belt squat') || s.includes('腰帶深蹲')) {
+    return 'belt-squat-machine';
+  }
+  if (s.includes('front squat') || s.includes('goblet') || s.includes('前深蹲') || s.includes('高腳杯')) {
+    return 'barbell-front-squat';
   }
   if (s.includes('squat') || s.includes('深蹲')) {
     return 'barbell-back-squat';
