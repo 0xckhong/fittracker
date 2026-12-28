@@ -30,25 +30,6 @@ export const DIAGRAM_CATEGORY_LABELS: Record<DiagramCategory | 'ALL', string> = 
   Cardio: '帶氧',
 };
 
-// Temporary guaranteed-existing fallbacks for the 14 diagrams awaiting Nano Banana quota reset (~03:25 HKT).
-// Replaced automatically with `./exercises/${slug}.jpg` as soon as the final 14 generate.
-const PENDING_FALLBACK_URL: Record<string, string> = {
-  'dumbbell-skull-crusher': './exercises/cable-overhead-tricep-extension.jpg',
-  'leg-extension-machine': './machines/leg-extension.jpg',
-  'seated-leg-curl-machine': './machines/leg-curl.jpg',
-  'lying-leg-curl-machine': './machines/leg-curl.jpg',
-  'hip-abductor-machine': './machines/hip-abductor.jpg',
-  'smith-hip-thrust': './machines/hip-thrust.jpg',
-  'barbell-rdl': './machines/barbell-rack.jpg',
-  'barbell-back-squat': './machines/barbell-rack.jpg',
-  'hanging-leg-raise': './machines/power-tower.jpg',
-  'abdominal-crunch-machine': './machines/ab-crunch.jpg',
-  'cardio-running': './exercises/cardio-swimming.jpg',
-  'cardio-cycling': './exercises/leg-press-45.jpg',
-  'cardio-rowing': './exercises/seated-cable-row.jpg',
-  'cardio-stairmaster': './exercises/bulgarian-split-squat-db.jpg',
-};
-
 const mk = (
   slug: string,
   labelZh: string,
@@ -61,7 +42,7 @@ const mk = (
   labelEn,
   category,
   musclesZh,
-  imageUrl: PENDING_FALLBACK_URL[slug] || `./exercises/${slug}.jpg`,
+  imageUrl: `./exercises/${slug}.jpg`,
 });
 
 export const EXERCISE_DIAGRAMS: ExerciseDiagramMeta[] = [
