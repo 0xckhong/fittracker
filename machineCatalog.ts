@@ -337,7 +337,7 @@ const RAW_CATALOG: CompactRow[] = [
   ['hs-mts-cp', 'mid-chest', 'Hammer Strength', 'MTS', 'MTS-CP', 'MTS Iso-Lateral Chest Press', '雙插銷獨立臂坐姿推胸機', 'pin', true, true],
   ['hs-sel-pf', 'mid-chest', 'Hammer Strength', 'Select', 'HS-FLY', 'Select Pectoral Fly / Rear Delt', 'Hammer 插銷蝴蝶夾胸機', 'pin', true, false, 'Pec Deck Machine'],
   ['pn-1fw001', 'mid-chest', 'Panatta', 'FreeWeight Special', '1FW001', 'Super Horizontal Bench Press', 'Panatta 臥式掛片平板推胸', 'plate', true, true],
-  ['pn-1fw003', 'mid-chest', 'Panatta', 'FreeWeight Special', '1FW003', 'Super Declined Chest Press', 'Panatta 掛片下斜推胸機', 'plate', true, true],
+  ['pn-1fw003', 'mid-chest', 'Panatta', 'FreeWeight Special', '1FW041', 'Super Declined Chest Press', 'Panatta 掛片下斜推胸機', 'plate', true, true],
   ['pn-1fw004', 'mid-chest', 'Panatta', 'FreeWeight Special', '1FW004', 'Super Vertical Chest Press', 'Panatta 坐姿聚攏掛片推胸', 'plate', true, true],
   ['pn-1fw007', 'mid-chest', 'Panatta', 'FreeWeight Special', '1FW007', 'Super Peck Deck (Plate-Loaded)', 'Panatta 皇牌掛片蝴蝶夾胸神機', 'plate', true, true],
   ['pn-1mo001', 'mid-chest', 'Panatta', 'Monolith', '1MO001', 'Monolith Convergent Chest Press', 'Panatta 插銷聚攏推胸機', 'pin', true, false],
@@ -429,7 +429,7 @@ const RAW_CATALOG: CompactRow[] = [
   ['hs-mts-hr', 'lats', 'Hammer Strength', 'MTS', 'MTS-HR', 'MTS Iso-Lateral High Row', '雙插銷獨立臂高位下拉', 'pin', true, true],
   ['hs-pullover', 'lats', 'Hammer Strength', 'MTS / Plate', 'PL-PO', 'Plate-Loaded / MTS Pullover', 'Hammer 經典背闊孤立直臂下壓神機', 'plate', true, false, 'Machine Pullover'],
   ['pn-1fw016', 'lats', 'Panatta', 'FreeWeight Special', '1FW016', 'Super Lat Machine Convergent', 'Panatta 掛片聚攏弧線下拉神機', 'plate', true, true],
-  ['pn-1fw017', 'lats', 'Panatta', 'FreeWeight Special', '1FW017', 'Super High Row', 'Panatta 掛片高位斜拉背機', 'plate', true, true],
+  ['pn-1fw017', 'lats', 'Panatta', 'FreeWeight Special', '1FW003', 'Super High Row', 'Panatta 掛片高位斜拉背機', 'plate', true, true],
   ['pn-1fw021', 'lats', 'Panatta', 'FreeWeight Special', '1FW021', 'Super Pullover Machine', 'Panatta 掛片背闊孤立 Pullover', 'plate', true, false],
   ['g80-4347', 'lats', 'gym80', 'Pure Kraft', '4347', 'Pure Kraft Lat Pulldown', 'gym80 德製掛片背闊下拉機', 'plate', true, true],
   ['g80-po', 'lats', 'gym80', 'Sygnum', '3024', 'Sygnum Pullover Machine', 'gym80 插銷背闊孤立下壓機', 'pin', true, false],
@@ -934,6 +934,9 @@ export function getMachineVisualMeta(item: GymCatalogItem): MachineVisualMeta {
   if (item.muscle === 'lats') {
     if (s.includes('assisted')) {
       return pick('power-tower', '插銷配重輔助引體／雙槓機：跪墊提供向上托力抵消部分體重。');
+    }
+    if (s.includes('super high row') || (item.brand === 'Panatta' && s.includes('high row'))) {
+      return pick('lat-pulldown', 'Panatta Super High Row（1FW003）：背向後方 X 型主架與掛片架向外坐，胸口頂前方獨立胸墊、大腿鎖入滾軸下方，頭頂獨立拉臂由前上方拉入。');
     }
     return pick('lat-pulldown', '高位背闊下拉／High Row 機：配壓大腿鎖墊，頭頂獨立拉臂由上向下拉入。');
   }
