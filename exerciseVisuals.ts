@@ -30,6 +30,10 @@ export const DIAGRAM_CATEGORY_LABELS: Record<DiagramCategory | 'ALL', string> = 
   Cardio: '帶氧',
 };
 
+const DIAGRAM_ASSET_REV: Record<string, number> = {
+  'high-row-machine': 2,
+};
+
 const mk = (
   slug: string,
   labelZh: string,
@@ -42,7 +46,9 @@ const mk = (
   labelEn,
   category,
   musclesZh,
-  imageUrl: `./exercises/${slug}.jpg`,
+  imageUrl: DIAGRAM_ASSET_REV[slug]
+    ? `./exercises/${slug}.jpg?v=${DIAGRAM_ASSET_REV[slug]}`
+    : `./exercises/${slug}.jpg`,
 });
 
 export const EXERCISE_DIAGRAMS: ExerciseDiagramMeta[] = [
