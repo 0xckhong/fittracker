@@ -91,7 +91,7 @@ export const EXERCISE_DIAGRAMS: ExerciseDiagramMeta[] = [
   mk('back-extension-machine', '45° 羅馬椅背伸展', 'Back Extension', 'Back', '豎脊肌・下背・臀大肌'),
   mk('barbell-conventional-deadlift', '傳統槓鈴硬舉', 'Conventional Barbell Deadlift', 'Back', '豎脊肌・臀大肌・膕繩肌・斜方'),
 
-  // ==================== SHOULDERS (13) ====================
+  // ==================== SHOULDERS (14) ====================
   mk('dumbbell-lateral-raise', '啞鈴側平舉', 'Dumbbell Lateral Raise', 'Shoulders', '中束三角肌'),
   mk('cable-lateral-raise', '龍門架單手側平舉', 'Cable Lateral Raise', 'Shoulders', '單側中束三角肌'),
   mk('standing-lateral-raise-machine', '企身側平舉機（Multi Flight）', 'Standing Lateral Raise Machine', 'Shoulders', '中束三角肌'),
@@ -99,6 +99,7 @@ export const EXERCISE_DIAGRAMS: ExerciseDiagramMeta[] = [
   mk('shoulder-press-machine', '坐姿推肩機', 'Shoulder Press Machine', 'Shoulders', '前束・中束三角肌'),
   mk('dumbbell-shoulder-press', '坐姿啞鈴推肩', 'Dumbbell Shoulder Press', 'Shoulders', '前束・中束三角肌'),
   mk('barbell-overhead-press', '站姿槓鈴肩推（OHP）', 'Barbell Overhead Press', 'Shoulders', '前束・中束三角肌・三頭肌'),
+  mk('dumbbell-shrugs', '站姿啞鈴／器械聳肩', 'Standing Shrugs', 'Shoulders', '上斜方肌'),
   mk('rear-delt-fly-machine', '反向蝴蝶機後束飛鳥', 'Rear Delt Fly Machine', 'Shoulders', '後束三角肌・中斜方'),
   mk('cable-rear-delt-fly', '龍門架交叉後束飛鳥', 'Cable Rear Delt Cross Fly', 'Shoulders', '後束三角肌・菱形肌・中斜方'),
   mk('cable-face-pull', '龍門架拉面（Face Pull）', 'Cable Face Pull', 'Shoulders', '後束三角肌・中斜方・外旋肌'),
@@ -178,7 +179,7 @@ const MUSCLE_FALLBACK_SLUG: Record<AtlasMuscleId, string> = {
   'front-delt': 'shoulder-press-machine',
   'side-delt': 'dumbbell-lateral-raise',
   'rear-delt': 'rear-delt-fly-machine',
-  traps: 'tbar-row-chest-supported',
+  traps: 'dumbbell-shrugs',
   lats: 'lat-pulldown-wide',
   'mid-back': 'seated-machine-row-vertical',
   'lower-back': 'back-extension-machine',
@@ -240,7 +241,10 @@ function pickDiagramSlugByText(
     return 'cardio-stairmaster';
   }
 
-  // ---- 1. SHOULDERS ----
+  // ---- 1. SHOULDERS & TRAPS ----
+  if (s.includes('shrug') || s.includes('聳肩')) {
+    return 'dumbbell-shrugs';
+  }
   if (s.includes('face pull') || s.includes('拉面') || s.includes('面拉')) {
     return 'cable-face-pull';
   }
