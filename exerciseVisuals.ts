@@ -52,16 +52,21 @@ const mk = (
 });
 
 export const EXERCISE_DIAGRAMS: ExerciseDiagramMeta[] = [
-  // ==================== CHEST (9) ====================
+  // ==================== CHEST (14) ====================
   mk('incline-chest-press-machine', '上斜推胸機', 'Incline Chest Press Machine', 'Chest', '上胸・前束三角肌'),
   mk('seated-chest-press-machine', '坐姿平推胸機', 'Seated Chest Press Machine', 'Chest', '中胸・三頭肌'),
   mk('decline-chest-press-machine', '下斜推胸機', 'Decline Chest Press Machine', 'Chest', '下胸・三頭肌'),
   mk('incline-smith-chest-press', '史密夫上斜推胸', 'Smith Incline Chest Press', 'Chest', '上胸・前束三角肌'),
+  mk('barbell-bench-press', '平板槓鈴臥推', 'Barbell Bench Press', 'Chest', '胸大肌・前束・三頭肌'),
+  mk('incline-barbell-press', '上斜槓鈴臥推', 'Incline Barbell Press', 'Chest', '上胸・前束三角肌'),
   mk('incline-dumbbell-press', '上斜啞鈴推胸', 'Incline Dumbbell Press', 'Chest', '上胸・前束三角肌'),
   mk('dumbbell-bench-press', '平凳啞鈴推胸', 'Dumbbell Bench Press', 'Chest', '胸大肌・三頭肌'),
   mk('pec-deck-chest-fly', '蝴蝶機夾胸', 'Seated Machine Chest Fly', 'Chest', '中胸・內胸'),
+  mk('dumbbell-chest-fly', '平板啞鈴飛鳥', 'Dumbbell Chest Fly', 'Chest', '胸大肌・內胸'),
   mk('cable-chest-fly-high-to-low', '龍門架高至低夾胸', 'Cable Chest Fly (High-to-Low)', 'Chest', '下胸・中胸'),
   mk('cable-chest-fly-low-to-high', '龍門架低至高夾胸', 'Cable Chest Fly (Low-to-High)', 'Chest', '上胸・鎖骨束'),
+  mk('chest-dips-parallel-bars', '雙槓臂屈伸', 'Parallel Bar Chest Dips', 'Chest', '下胸・前束・三頭肌'),
+  mk('push-ups', '標準掌上壓', 'Push-Ups', 'Chest', '胸大肌・三頭肌・前束'),
 
   // ==================== BACK (16) ====================
   mk('lat-pulldown-wide', '寬握高位下拉', 'Lat Pulldown (Wide Grip)', 'Back', '背闊肌・大圓肌'),
@@ -81,11 +86,14 @@ export const EXERCISE_DIAGRAMS: ExerciseDiagramMeta[] = [
   mk('machine-pullover', '坐姿仰臥上拉機（Pullover）', 'Seated Pullover Machine', 'Back', '背闊肌・前鋸肌'),
   mk('back-extension-machine', '45° 羅馬椅背伸展', 'Back Extension', 'Back', '豎脊肌・下背・臀大肌'),
 
-  // ==================== SHOULDERS (9) ====================
+  // ==================== SHOULDERS (12) ====================
   mk('dumbbell-lateral-raise', '啞鈴側平舉', 'Dumbbell Lateral Raise', 'Shoulders', '中束三角肌'),
   mk('cable-lateral-raise', '龍門架單手側平舉', 'Cable Lateral Raise', 'Shoulders', '單側中束三角肌'),
+  mk('standing-lateral-raise-machine', '企身側平舉機（Multi Flight）', 'Standing Lateral Raise Machine', 'Shoulders', '中束三角肌'),
+  mk('seated-lateral-raise-machine', '坐姿側平舉機', 'Seated Lateral Raise Machine', 'Shoulders', '中束三角肌'),
   mk('shoulder-press-machine', '坐姿推肩機', 'Shoulder Press Machine', 'Shoulders', '前束・中束三角肌'),
   mk('dumbbell-shoulder-press', '坐姿啞鈴推肩', 'Dumbbell Shoulder Press', 'Shoulders', '前束・中束三角肌'),
+  mk('barbell-overhead-press', '站姿槓鈴肩推（OHP）', 'Barbell Overhead Press', 'Shoulders', '前束・中束三角肌・三頭肌'),
   mk('rear-delt-fly-machine', '反向蝴蝶機後束飛鳥', 'Rear Delt Fly Machine', 'Shoulders', '後束三角肌・中斜方'),
   mk('cable-face-pull', '龍門架拉面（Face Pull）', 'Cable Face Pull', 'Shoulders', '後束三角肌・中斜方・外旋肌'),
   mk('dumbbell-rear-delt-fly', '俯身啞鈴後束飛鳥', 'Dumbbell Rear Delt Fly', 'Shoulders', '後束三角肌・菱形肌'),
@@ -224,25 +232,60 @@ function pickDiagramSlugByText(
   if (s.includes('front raise') || s.includes('前平舉')) {
     return 'single-arm-cable-front-raise';
   }
-  if (s.includes('lateral raise') || s.includes('side raise') || s.includes('側平舉')) {
+  if (s.includes('multi flight') || s.includes('lateral raise') || s.includes('side lateral') || s.includes('side raise') || s.includes('delts machine') || s.includes('側平舉')) {
     if (s.includes('cable') || s.includes('龍門')) return 'cable-lateral-raise';
+    const isMachine =
+      s.includes('multi flight') ||
+      s.includes('machine') ||
+      s.includes('機') ||
+      catalogItem?.load === 'plate' ||
+      catalogItem?.load === 'pin';
+    if (isMachine) {
+      if (s.includes('multi flight') || s.includes('standing') || s.includes('企身')) {
+        return 'standing-lateral-raise-machine';
+      }
+      return 'seated-lateral-raise-machine';
+    }
     return 'dumbbell-lateral-raise';
   }
   if (
     s.includes('shoulder press') ||
     s.includes('overhead press') ||
+    s.includes('deltoid press') ||
     s.includes('arnold') ||
     s.includes('military press') ||
+    s.includes('ohp') ||
     s.includes('推肩') ||
-    s.includes('肩推')
+    s.includes('肩推') ||
+    s.includes('肩上推舉')
   ) {
     if (s.includes('dumbbell') || s.includes('db') || s.includes('arnold') || s.includes('啞鈴')) {
       return 'dumbbell-shoulder-press';
+    }
+    if (
+      s.includes('barbell') ||
+      s.includes('military') ||
+      s.includes('ohp') ||
+      s.includes('槓鈴') ||
+      (s.includes('overhead press') && !s.includes('smith') && !s.includes('machine') && !s.includes('機'))
+    ) {
+      return 'barbell-overhead-press';
     }
     return 'shoulder-press-machine';
   }
 
   // ---- 2. CHEST ----
+  if (s.includes('push-up') || s.includes('push up') || s.includes('pushup') || s.includes('掌上壓') || s.includes('俯臥撐')) {
+    return 'push-ups';
+  }
+  if (
+    (s.includes('chest dip') || s.includes('parallel bar') || s.includes('雙槓臂屈伸')) &&
+    !s.includes('assisted') &&
+    !s.includes('machine') &&
+    !s.includes('機')
+  ) {
+    return 'chest-dips-parallel-bars';
+  }
   if (s.includes('fly') || s.includes('pec deck') || s.includes('pec fly') || s.includes('crossover') || s.includes('夾胸') || s.includes('飛鳥')) {
     if (s.includes('cable') || s.includes('crossover') || s.includes('龍門')) {
       if (s.includes('low-to-high') || s.includes('low to high') || s.includes('低至高') || s.includes('incline')) {
@@ -250,19 +293,32 @@ function pickDiagramSlugByText(
       }
       return 'cable-chest-fly-high-to-low';
     }
+    if (s.includes('dumbbell') || s.includes('db') || s.includes('啞鈴')) {
+      return 'dumbbell-chest-fly';
+    }
     return 'pec-deck-chest-fly';
   }
-  if (s.includes('chest press') || s.includes('bench press') || s.includes('incline press') || s.includes('decline press') || s.includes('推胸') || s.includes('臥推')) {
+  if (
+    s.includes('chest press') ||
+    s.includes('bench press') ||
+    s.includes('incline press') ||
+    s.includes('incline barbell') ||
+    s.includes('decline press') ||
+    s.includes('decline barbell') ||
+    s.includes('推胸') ||
+    s.includes('臥推')
+  ) {
     const isSmith = s.includes('smith') || s.includes('史密夫');
     const isDb = s.includes('dumbbell') || s.includes('db') || s.includes('啞鈴');
-    const isFreeBench =
+    const isBarbell =
       s.includes('barbell') ||
       s.includes('槓鈴') ||
-      (s.includes('bench press') && !s.includes('machine') && !s.includes('機'));
+      (s.includes('bench press') && !s.includes('machine') && !s.includes('機') && !isDb && !isSmith && catalogItem?.load !== 'plate' && catalogItem?.load !== 'pin');
     const isIncline = s.includes('incline') || s.includes('上斜');
     const isDecline = s.includes('decline') || s.includes('下斜');
     if (isSmith) return 'incline-smith-chest-press';
-    if (isDb || isFreeBench) return isIncline ? 'incline-dumbbell-press' : 'dumbbell-bench-press';
+    if (isBarbell) return isIncline ? 'incline-barbell-press' : 'barbell-bench-press';
+    if (isDb) return isIncline ? 'incline-dumbbell-press' : 'dumbbell-bench-press';
     if (isDecline) return 'decline-chest-press-machine';
     if (isIncline) return 'incline-chest-press-machine';
     return 'seated-chest-press-machine';
