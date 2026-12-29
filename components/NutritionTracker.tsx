@@ -1911,8 +1911,8 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
 
       {/* Compact Manual / Confirm AI Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center p-3 bg-[#171717]/50">
-          <div className="bg-[#F5F5F1] border border-[#171717] rounded-md w-full max-w-md p-4 max-h-[85dvh] overflow-y-auto custom-scrollbar space-y-3.5">
+        <div className="fixed inset-0 z-[300] flex items-center justify-center p-3 pb-[calc(1rem+env(safe-area-inset-bottom))] bg-[#171717]/50">
+          <div className="bg-[#F5F5F1] border border-[#171717] rounded-md w-full max-w-md p-4 max-h-[82dvh] overflow-y-auto custom-scrollbar space-y-3.5">
             <div className="flex justify-between items-center pb-2 border-b border-[#171717]">
               <h2 className="text-sm font-bold">
                 {labelHint?.found ? '確認營養標籤' : labelHint ? '確認 AI 拆件估算' : '手動新增食物'}
@@ -2245,14 +2245,14 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
         </div>
       )}
 
-      {/* Compact AI Photo Bottom Sheet */}
+      {/* Compact AI Photo Modal (optically centered above mobile bottom bar & keyboard) */}
       {photoOpen && (
         <div
-          className="fixed inset-0 z-[150] bg-[#171717]/50 flex items-end sm:items-center justify-center p-3"
+          className="fixed inset-0 z-[150] bg-[#171717]/50 flex items-center justify-center p-4 pb-[calc(4.5rem+env(safe-area-inset-bottom))] sm:pb-4"
           onClick={() => !isAiScanning && setPhotoOpen(false)}
         >
           <div
-            className="bg-[#F5F5F1] border border-[#171717] rounded-md w-full max-w-sm p-4 space-y-3"
+            className="bg-[#F5F5F1] border border-[#171717] rounded-md w-full max-w-sm p-4 max-h-[80dvh] overflow-y-auto custom-scrollbar space-y-3 shadow-lg"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-2 border-b border-[#171717]">
