@@ -1556,7 +1556,7 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
                   type="password"
                   autoComplete="off"
                   className="w-full px-2.5 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded font-mono text-xs outline-none focus:border-[#171717]"
-                  placeholder="貼入 Gemini API Key (AIza...) 或 OpenRouter Key"
+                  placeholder="貼入 Gemini Key (AQ... / AIza...) 或 OpenRouter Key"
                   value={gate}
                   onChange={(e) => {
                     setGate(e.target.value);
@@ -2284,7 +2284,7 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
                   type="password"
                   autoComplete="off"
                   className="w-full px-2.5 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded font-mono text-xs outline-none focus:border-[#171717]"
-                  placeholder="貼入 Gemini Key (AIza...) 或 OpenRouter Key"
+                  placeholder="貼入 Gemini Key (AQ... / AIza...) 或 OpenRouter Key"
                   value={gate}
                   onChange={(e) => {
                     setGate(e.target.value);

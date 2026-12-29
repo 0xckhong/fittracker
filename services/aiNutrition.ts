@@ -75,6 +75,19 @@ const GEMINI_FAST_MODELS = [
   'gemini-4-hydrogen',
 ];
 
+// Vertex AI Express Mode (`AQ....`) verified models
+const VERTEX_ACCURATE_MODELS = [
+  'gemini-4-hydrogen',
+  'gemini-3.8-flash',
+  'gemini-3.5-flash-lite',
+];
+
+const VERTEX_FAST_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-4-hydrogen',
+];
+
 // OpenRouter fallback models (kept for users with sk-or- keys)
 const OPENROUTER_PAID_VISION_MODELS = [
   'google/gemini-2.5-flash',
@@ -132,7 +145,7 @@ export function readAiApiKey(): string {
     const key = (localStorage.getItem(AI_KEY_STORAGE) || '').trim();
     if (key) return key;
     const legacy = (localStorage.getItem(LEGACY_GATE_STORAGE) || '').trim();
-    if (legacy.startsWith('AIza') || legacy.startsWith('sk-or-')) {
+    if (legacy.startsWith('AIza') || legacy.startsWith('AQ.') || legacy.startsWith('sk-or-')) {
       localStorage.setItem(AI_KEY_STORAGE, legacy);
       return legacy;
     }
@@ -881,6 +894,187 @@ async function attemptGeminiModel(
   }
 }
 
+function isVertexExpressKey(apiKey: string): boolean {
+  return apiKey.trim().startsWith('AQ.');
+}
+
+function buildVertexExpressPayload(
+  messages: UnifiedMessage[],
+  opts: ModelCallOptions,
+  includeThinking: boolean
+): Record<string, any> {
+  const systemParts: Array<{ text: string }> = [];
+  const contents: Array<{ role: string; parts: any[] }> = [];
+
+  for (const msg of messages) {
+    if (msg.role === 'system') {
+      if (msg.text) systemParts.push({ text: msg.text });
+      continue;
+    }
+    const parts: any[] = [];
+    if (msg.text) {
+      parts.push({ text: msg.text });
+    }
+    if (msg.imageDataUrl) {
+      const { mimeType, base64 } = splitDataUrl(msg.imageDataUrl);
+      parts.push({
+        inlineData: {
+          mimeType,
+          data: base64,
+        },
+      });
+    }
+    if (parts.length > 0) {
+      contents.push({
+        role: msg.role === 'assistant' ? 'model' : 'user',
+        parts,
+      });
+    }
+  }
+
+  const generationConfig: Record<string, any> = {
+    temperature: opts.temperature ?? 0.2,
+    maxOutputTokens: opts.maxTokens ?? 2048,
+    responseMimeType: 'application/json',
+  };
+
+  if (includeThinking && opts.thinkingLevel) {
+    generationConfig.thinkingConfig = {
+      thinkingLevel: opts.thinkingLevel.toUpperCase(),
+    };
+  }
+
+  const body: Record<string, any> = {
+    contents,
+    generationConfig,
+  };
+  if (systemParts.length > 0) {
+    body.systemInstruction = { parts: systemParts };
+  }
+  return body;
+}
+
+function extractVertexCandidateText(payload: any): string {
+  const parts = payload?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts)) return '';
+  const visible = parts
+    .filter((p: any) => typeof p?.text === 'string' && !p?.thought)
+    .map((p: any) => p.text)
+    .join('\n');
+  if (visible.trim()) return visible;
+  return parts
+    .filter((p: any) => typeof p?.text === 'string')
+    .map((p: any) => p.text)
+    .join('\n');
+}
+
+async function attemptVertexExpressModel(
+  apiKey: string,
+  model: string,
+  messages: UnifiedMessage[],
+  perModelTimeoutMs: number,
+  outerSignal: AbortSignal,
+  opts: ModelCallOptions
+): Promise<SingleAttemptResult> {
+  if (outerSignal.aborted) {
+    return { ok: false, reason: `${model}: timeout` };
+  }
+
+  const localController = new AbortController();
+  const onOuterAbort = () => localController.abort();
+  outerSignal.addEventListener('abort', onOuterAbort, { once: true });
+  const timer = setTimeout(() => localController.abort(), perModelTimeoutMs);
+
+  const sb = getSupabaseEnvConfig();
+  const custom = readCustomGeminiBaseUrl().replace(/\/+$/, '');
+  const useProxy =
+    (custom && /\/functions\/v1\//i.test(custom)) || (sb.source !== 'none' && Boolean(sb.url));
+
+  const endpoint = useProxy
+    ? custom && /\/functions\/v1\//i.test(custom)
+      ? custom
+      : `${sb.url.replace(/\/+$/, '')}/functions/v1/${SUPABASE_GEMINI_PROXY_SLUG}?forceFunctionRegion=${SUPABASE_GEMINI_PROXY_REGION}`
+    : `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent`;
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'x-goog-api-key': apiKey,
+    ...(useProxy
+      ? {
+          'x-region': SUPABASE_GEMINI_PROXY_REGION,
+          ...(sb.anonKey ? { apikey: sb.anonKey } : {}),
+        }
+      : {}),
+  };
+
+  try {
+    const send = (includeThinking: boolean) => {
+      const inner = buildVertexExpressPayload(messages, opts, includeThinking);
+      const wireBody = useProxy ? { model, payload: inner } : inner;
+      return fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(wireBody),
+        signal: localController.signal,
+      });
+    };
+
+    let response = await send(Boolean(opts.thinkingLevel));
+    let payload = await response.json().catch(() => ({}));
+    const readErr = (p: any) => {
+      const root = Array.isArray(p) ? p[0] : p;
+      return String(root?.error?.message || root?.error?.status || root?.message || '');
+    };
+
+    if (
+      response.status === 400 &&
+      /thinking|generationconfig|invalid_argument/i.test(readErr(payload)) &&
+      !/api key|api_key_invalid/i.test(readErr(payload))
+    ) {
+      response = await send(false);
+      payload = await response.json().catch(() => ({}));
+    }
+
+    const errMsg = readErr(payload) || String(response.status);
+
+    if (
+      response.status === 401 ||
+      /api[_\s]?key[_\s]?invalid|api key not valid|unauthenticated/i.test(errMsg)
+    ) {
+      return { ok: false, fatal: 'INVALID_KEY', status: response.status, reason: 'INVALID_KEY' };
+    }
+
+    if (!response.ok) {
+      if (response.status === 429) {
+        markModelRateLimited(`vertex:${model}`, 90_000);
+      }
+      return { ok: false, status: response.status, reason: `${model} (${response.status}): ${errMsg.slice(0, 140)}` };
+    }
+
+    const text = extractVertexCandidateText(payload);
+    const parsed = parseModelJson(text);
+    if (!parsed) {
+      return { ok: false, reason: `${model}: invalid_json` };
+    }
+    if (opts.requireNonZeroMacros) {
+      const reconciled = reconcileNutritionResult(parsed, false);
+      if (!hasMacros(reconciled.macros)) {
+        return { ok: false, reason: `${model}: zero_macros` };
+      }
+    }
+
+    return { ok: true, raw: parsed, modelUsed: model };
+  } catch (err: any) {
+    if (localController.signal.aborted) {
+      return { ok: false, reason: `${model}: timeout` };
+    }
+    return { ok: false, reason: `${model}: ${String(err?.message || err).slice(0, 100)}` };
+  } finally {
+    clearTimeout(timer);
+    outerSignal.removeEventListener('abort', onOuterAbort);
+  }
+}
+
 async function callGemini(
   apiKey: string,
   messages: UnifiedMessage[],
@@ -889,11 +1083,20 @@ async function callGemini(
   kind: 'text' | 'vision',
   opts: ModelCallOptions
 ): Promise<{ raw: any; modelUsed: string; providerUsed: AiProvider }> {
-  const baseModels = tier === 'free' ? GEMINI_FAST_MODELS : GEMINI_ACCURATE_MODELS;
+  const vertex = isVertexExpressKey(apiKey);
+  const baseModels = vertex
+    ? tier === 'free'
+      ? VERTEX_FAST_MODELS
+      : VERTEX_ACCURATE_MODELS
+    : tier === 'free'
+    ? GEMINI_FAST_MODELS
+    : GEMINI_ACCURATE_MODELS;
+  const cooldownPrefix = vertex ? 'vertex:' : 'gemini:';
+
   // Prioritize models not currently cooling down from 429, keeping cooling ones as last resort
   const ordered = [
-    ...baseModels.filter((m) => !isModelCoolingDown(`gemini:${m}`)),
-    ...baseModels.filter((m) => isModelCoolingDown(`gemini:${m}`)),
+    ...baseModels.filter((m) => !isModelCoolingDown(`${cooldownPrefix}${m}`)),
+    ...baseModels.filter((m) => isModelCoolingDown(`${cooldownPrefix}${m}`)),
   ];
 
   const perModelTimeoutMs = opts.timeoutMs ?? (kind === 'vision' ? 24000 : 16000);
@@ -901,7 +1104,9 @@ async function callGemini(
 
   for (const model of ordered) {
     if (signal.aborted) break;
-    const res = await attemptGeminiModel(apiKey, model, messages, perModelTimeoutMs, signal, opts);
+    const res = vertex
+      ? await attemptVertexExpressModel(apiKey, model, messages, perModelTimeoutMs, signal, opts)
+      : await attemptGeminiModel(apiKey, model, messages, perModelTimeoutMs, signal, opts);
     if (res.ok) {
       return { raw: res.raw, modelUsed: res.modelUsed || model, providerUsed: 'gemini' };
     }

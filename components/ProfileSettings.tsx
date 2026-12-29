@@ -1420,13 +1420,13 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                     <span className="font-mono text-[10px] text-[#78716C]">僅存於此裝置</span>
                   </div>
                   <p className="text-[11px] text-[#57534E] leading-relaxed">
-                    貼入 Google Gemini API Key（<span className="font-mono">AIza...</span>，推薦）或 OpenRouter Key（<span className="font-mono">sk-or-...</span>），即可啟用 AI 拆件估營養、廣東話飲食顧問及 AI 認器械；不設定亦可正常使用所有紀錄與圖譜功能。
+                    貼入 Google Gemini API Key（<span className="font-mono">AQ....</span> / <span className="font-mono">AIza...</span>，推薦）或 OpenRouter Key（<span className="font-mono">sk-or-...</span>），即可啟用 AI 拆件估營養、廣東話飲食顧問及 AI 認器械；不設定亦可正常使用所有紀錄與圖譜功能。
                   </p>
                   <div className="flex gap-1.5">
                     <input
                       type="password"
                       autoComplete="off"
-                      placeholder="貼入 Gemini Key (AIza...) 或 sk-or-..."
+                      placeholder="貼入 Gemini Key (AQ... / AIza...) 或 sk-or-..."
                       value={aiKey}
                       onChange={(e) => {
                         setAiKey(e.target.value);
@@ -1608,13 +1608,13 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
               <div className="space-y-2.5 pt-2 border-t border-[#DCDAD2]">
                 <div>
                   <label className="block text-[11px] text-[#57534E] mb-1">
-                    API Key（支援 Gemini <span className="font-mono">AIza...</span> 或 OpenRouter <span className="font-mono">sk-or-...</span>，不會寫入雲端或備份檔）
+                    API Key（支援 Gemini <span className="font-mono">AQ... / AIza...</span> 或 OpenRouter <span className="font-mono">sk-or-...</span>，不會寫入雲端或備份檔）
                   </label>
                   <div className="flex gap-1.5">
                     <input
                       type="password"
                       autoComplete="off"
-                      placeholder="貼入 Gemini Key (AIza...) 或 sk-or-v1-..."
+                      placeholder="貼入 Gemini Key (AQ... / AIza...) 或 sk-or-v1-..."
                       value={aiKey}
                       onChange={(e) => {
                         setAiKey(e.target.value);

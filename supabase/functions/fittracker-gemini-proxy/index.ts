@@ -1,21 +1,25 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 /**
- * FitTracker Hong Kong No-VPN Gemini Interactions API Proxy
+ * FitTracker Hong Kong No-VPN Gemini Proxy
  *
  * Deployed on Supabase Edge Functions and invoked in Tokyo (`ap-northeast-1`)
  * via `?forceFunctionRegion=ap-northeast-1` / `x-region: ap-northeast-1`,
- * allowing iPhone / Mac browsers in Hong Kong to call Google Gemini's official
- * Interactions API (`/v1/interactions`) without a VPN.
+ * allowing iPhone / Mac browsers in Hong Kong to call Google Gemini without VPN:
+ *
+ * - `AIza...` (Google AI Studio API Key) -> `generativelanguage.googleapis.com/v1/interactions`
+ * - `AQ....`  (Google Cloud Vertex AI Express Key) -> `aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent`
  *
  * Security invariants:
- * - Hardcoded single upstream URL (no open proxy / zero SSRF).
+ * - Strict allowlist of only 2 official Google Gemini endpoints (zero SSRF).
  * - Strict CORS allowlist for FitTracker web & Capacitor origins.
- * - Requires caller's own Google Gemini API key (`x-goog-api-key: AIza...`).
+ * - Requires caller's own Google Gemini / Vertex Express API key (`x-goog-api-key`).
  * - Enforces JSON payload and 6 MB body limit.
  */
 
 const GEMINI_INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1/interactions";
+const VERTEX_EXPRESS_BASE = "https://aiplatform.googleapis.com/v1/publishers/google/models";
+const MODEL_ID_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/i;
 const MAX_BODY_BYTES = 6 * 1024 * 1024;
 
 const ALLOWED_ORIGINS = new Set([
@@ -68,9 +72,12 @@ Deno.serve(async (req: Request) => {
   }
 
   const apiKey = (req.headers.get("x-goog-api-key") || "").trim();
-  if (!apiKey || !apiKey.startsWith("AIza") || apiKey.length < 20) {
+  const isAiStudioKey = apiKey.startsWith("AIza") && apiKey.length >= 20;
+  const isVertexExpressKey = apiKey.startsWith("AQ.") && apiKey.length >= 20;
+
+  if (!isAiStudioKey && !isVertexExpressKey) {
     return new Response(
-      JSON.stringify({ error: { message: "API_KEY_INVALID: Missing or invalid Google Gemini API key." } }),
+      JSON.stringify({ error: { message: "API_KEY_INVALID: Missing or invalid Google Gemini / Vertex API key." } }),
       {
         status: 401,
         headers: { ...cors, "Content-Type": "application/json", "x-fittracker-region": region },
@@ -112,10 +119,42 @@ Deno.serve(async (req: Request) => {
     );
   }
 
-  // Validate JSON structure before forwarding
+  let parsed: Record<string, unknown>;
   try {
-    const parsed = JSON.parse(rawBody);
-    if (!parsed || typeof parsed !== "object" || typeof parsed.model !== "string") {
+    const obj = JSON.parse(rawBody);
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+      throw new Error("not object");
+    }
+    parsed = obj as Record<string, unknown>;
+  } catch {
+    return new Response(
+      JSON.stringify({ error: { message: "Request body must be valid JSON object." } }),
+      {
+        status: 400,
+        headers: { ...cors, "Content-Type": "application/json", "x-fittracker-region": region },
+      },
+    );
+  }
+
+  let upstreamUrl = GEMINI_INTERACTIONS_URL;
+  let forwardBody = rawBody;
+
+  if (isVertexExpressKey) {
+    const model = typeof parsed.model === "string" ? parsed.model.trim() : "";
+    const payload = parsed.payload;
+    if (!model || !MODEL_ID_RE.test(model) || !payload || typeof payload !== "object") {
+      return new Response(
+        JSON.stringify({ error: { message: "Invalid Vertex Express envelope: expected { model, payload }." } }),
+        {
+          status: 400,
+          headers: { ...cors, "Content-Type": "application/json", "x-fittracker-region": region },
+        },
+      );
+    }
+    upstreamUrl = `${VERTEX_EXPRESS_BASE}/${encodeURIComponent(model)}:generateContent`;
+    forwardBody = JSON.stringify(payload);
+  } else {
+    if (typeof parsed.model !== "string" || !parsed.model.trim()) {
       return new Response(
         JSON.stringify({ error: { message: "Invalid Gemini interaction payload: missing model." } }),
         {
@@ -124,24 +163,16 @@ Deno.serve(async (req: Request) => {
         },
       );
     }
-  } catch {
-    return new Response(
-      JSON.stringify({ error: { message: "Request body must be valid JSON." } }),
-      {
-        status: 400,
-        headers: { ...cors, "Content-Type": "application/json", "x-fittracker-region": region },
-      },
-    );
   }
 
   try {
-    const upstream = await fetch(GEMINI_INTERACTIONS_URL, {
+    const upstream = await fetch(upstreamUrl, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "x-goog-api-key": apiKey,
       },
-      body: rawBody,
+      body: forwardBody,
     });
 
     const upstreamText = await upstream.text();
