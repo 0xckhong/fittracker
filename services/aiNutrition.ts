@@ -1,12 +1,35 @@
 /**
- * Pure Frontend (GitHub Pages / Static PWA) AI Nutrition Engine
- * Connects directly from Hong Kong browsers (iPhone Safari / Mac) to OpenRouter
- * with zero Netlify dependency and automatic fallback to $0 free vision/text models.
+ * Pure Frontend (GitHub Pages / Static PWA / Capacitor iOS) AI Nutrition Engine
+ * Supports:
+ * 1) Direct Google Gemini API (`AIza...`) via official Interactions API (`/v1/interactions`)
+ *    using current Gemini models (`gemini-helium`, `gemini-4-hydrogen`, `gemini-3.5-flash-lite`)
+ *    with thinking enabled, high-resolution vision, and structured JSON output.
+ * 2) OpenRouter API (`sk-or-...`) fallback with 429 node cooldowns and sequential free failover.
+ *
+ * Accuracy architecture:
+ * - Forces itemized food decomposition (`items[]`) with gram/portion estimates, scale cues,
+ *   and explicit hidden cooking oil / sauce / skin accounting calibrated for Hong Kong cuisine.
+ * - Reconciles total calories & macros mathematically in TypeScript (never trusting LLM addition).
+ * - Supports one-sentence follow-up refinement (`refineFoodEstimate`) with the original photo.
  */
 
 import { AtlasMuscleId, MachineLoadType, MealType } from '../types';
 
 export type AiModelTier = 'auto' | 'free';
+export type AiProvider = 'gemini' | 'openrouter';
+
+export interface FoodBreakdownItem {
+  id: string;
+  name: string;
+  portion: string;
+  grams?: number;
+  calories: number;
+  protein: number;
+  carbs: number;
+  fats: number;
+  isHiddenOilOrSauce?: boolean;
+  multiplier?: number;
+}
 
 export type LabelLookup = {
   found: boolean;
@@ -18,50 +41,96 @@ export type LabelLookup = {
   baseAmount: number;
   unit: string;
   portionNote: string;
+  scaleCue?: string;
+  confidence?: 'high' | 'medium' | 'low';
+  items?: FoodBreakdownItem[];
   sourceUrl: string;
   sourceTitle: string;
   estimated?: boolean;
   modelUsed?: string;
+  providerUsed?: AiProvider;
   message: string;
 };
 
-const OPENROUTER_KEY_STORAGE = 'fittracker_openrouter_key';
-const OPENROUTER_TIER_STORAGE = 'fittracker_openrouter_tier';
+const AI_KEY_STORAGE = 'fittracker_openrouter_key';
+const AI_TIER_STORAGE = 'fittracker_openrouter_tier';
+const GEMINI_BASE_URL_STORAGE = 'fittracker_gemini_base_url';
 const LEGACY_GATE_STORAGE = 'fittracker_gate';
 
-const PAID_FLASH_MODELS = [
-  'google/gemini-3.8-flash',
-  'google/gemini-3.5-flash-lite',
-  'google/gemini-2.5-flash-lite',
+const DEFAULT_GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com';
+
+// Current Gemini models (per Gemini API docs — never use deprecated gemini-2.5/2.0/1.5)
+const GEMINI_ACCURATE_MODELS = [
+  'gemini-helium',
+  'gemini-4-hydrogen',
+  'gemini-3.5-flash-lite',
 ];
 
-const FREE_TEXT_WAVES: string[][] = [
-  ['google/gemma-4-26b-a4b-it:free', 'meta/muse-ember-1.1:free'],
-  ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free'],
-  ['openrouter/free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'],
-  ['recursive/flint-v1.1:free', 'nvidia/nemotron-3-ultra-550b-a55b:free'],
+const GEMINI_FAST_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-helium',
+  'gemini-4-hydrogen',
 ];
 
-const FREE_VISION_WAVES: string[][] = [
-  ['google/gemma-4-26b-a4b-it:free', 'meta/muse-ember-1.1:free'],
-  ['nvidia/nemotron-3.5-super-vl:free', 'google/gemma-4-31b-it:free'],
-  ['openrouter/free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'],
+// OpenRouter fallback models (kept for users with sk-or- keys)
+const OPENROUTER_PAID_VISION_MODELS = [
+  'google/gemini-2.5-flash',
+  'openai/gpt-4o-mini',
+  'qwen/qwen3-vl-235b-a22b-instruct',
 ];
 
-// Avoid repeating 402 paid-model probes for 5 minutes when an account has $0 credit
+const OPENROUTER_PAID_TEXT_MODELS = [
+  'google/gemini-2.5-flash',
+  'openai/gpt-4o-mini',
+];
+
+// Sequential single-model failover for OpenRouter free tier (avoids 2x burning rate limits)
+const OPENROUTER_FREE_VISION_MODELS = [
+  'google/gemma-4-31b-it:free',
+  'google/gemma-4-26b-a4b-it:free',
+  'nvidia/nemotron-3.5-super-vl:free',
+  'openrouter/free',
+];
+
+const OPENROUTER_FREE_TEXT_MODELS = [
+  'google/gemma-4-31b-it:free',
+  'google/gemma-4-26b-a4b-it:free',
+  'openrouter/free',
+];
+
+// Avoid repeating 402 paid-model probes for 5 minutes when an OpenRouter account has $0 credit
 let paidZeroCreditCache: { key: string; until: number } | null = null;
 
-const TEXT_JSON_SHAPE = `{"name": string, "calories": number, "protein": number, "carbs": number, "fats": number, "baseAmount": number, "unit": string, "portionNote": string}`;
-const JSON_SHAPE = `{"found": boolean, "name": string, "calories": number, "protein": number, "carbs": number, "fats": number, "baseAmount": number, "unit": string, "portionNote": string}`;
+// Cooldown cache for rate-limited (429) models so we skip congested nodes for 2 minutes
+const modelCooldownUntil = new Map<string, number>();
+
+function isModelCoolingDown(modelKey: string): boolean {
+  const until = modelCooldownUntil.get(modelKey);
+  if (!until) return false;
+  if (until <= Date.now()) {
+    modelCooldownUntil.delete(modelKey);
+    return false;
+  }
+  return true;
+}
+
+function markModelRateLimited(modelKey: string, durationMs = 120_000): void {
+  modelCooldownUntil.set(modelKey, Date.now() + durationMs);
+}
+
+export function detectAiProvider(apiKey?: string): AiProvider {
+  const key = (apiKey ?? readAiApiKey()).trim();
+  if (key.startsWith('sk-or-')) return 'openrouter';
+  return 'gemini';
+}
 
 export function readAiApiKey(): string {
   try {
-    const key = (localStorage.getItem(OPENROUTER_KEY_STORAGE) || '').trim();
+    const key = (localStorage.getItem(AI_KEY_STORAGE) || '').trim();
     if (key) return key;
-    // Migrate if user previously pasted an sk-or- key into legacy gate input
     const legacy = (localStorage.getItem(LEGACY_GATE_STORAGE) || '').trim();
-    if (legacy.startsWith('sk-or-')) {
-      localStorage.setItem(OPENROUTER_KEY_STORAGE, legacy);
+    if (legacy.startsWith('AIza') || legacy.startsWith('sk-or-')) {
+      localStorage.setItem(AI_KEY_STORAGE, legacy);
       return legacy;
     }
     return '';
@@ -72,12 +141,13 @@ export function readAiApiKey(): string {
 
 export function saveAiApiKey(value: string): void {
   paidZeroCreditCache = null;
+  modelCooldownUntil.clear();
   try {
     const trimmed = value.trim();
     if (trimmed) {
-      localStorage.setItem(OPENROUTER_KEY_STORAGE, trimmed);
+      localStorage.setItem(AI_KEY_STORAGE, trimmed);
     } else {
-      localStorage.removeItem(OPENROUTER_KEY_STORAGE);
+      localStorage.removeItem(AI_KEY_STORAGE);
     }
   } catch {
     // ignore storage quota errors
@@ -86,7 +156,7 @@ export function saveAiApiKey(value: string): void {
 
 export function readAiModelTier(): AiModelTier {
   try {
-    return localStorage.getItem(OPENROUTER_TIER_STORAGE) === 'free' ? 'free' : 'auto';
+    return localStorage.getItem(AI_TIER_STORAGE) === 'free' ? 'free' : 'auto';
   } catch {
     return 'auto';
   }
@@ -94,7 +164,39 @@ export function readAiModelTier(): AiModelTier {
 
 export function saveAiModelTier(tier: AiModelTier): void {
   try {
-    localStorage.setItem(OPENROUTER_TIER_STORAGE, tier);
+    localStorage.setItem(AI_TIER_STORAGE, tier);
+  } catch {
+    // ignore
+  }
+}
+
+export function readGeminiBaseUrl(): string {
+  try {
+    const raw = (localStorage.getItem(GEMINI_BASE_URL_STORAGE) || '').trim().replace(/\/+$/, '');
+    if (!raw) return DEFAULT_GEMINI_BASE_URL;
+    if (/^https?:\/\//i.test(raw)) return raw;
+    return DEFAULT_GEMINI_BASE_URL;
+  } catch {
+    return DEFAULT_GEMINI_BASE_URL;
+  }
+}
+
+export function readCustomGeminiBaseUrl(): string {
+  try {
+    return (localStorage.getItem(GEMINI_BASE_URL_STORAGE) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function saveGeminiBaseUrl(value: string): void {
+  try {
+    const trimmed = value.trim().replace(/\/+$/, '');
+    if (trimmed && /^https?:\/\//i.test(trimmed) && trimmed !== DEFAULT_GEMINI_BASE_URL) {
+      localStorage.setItem(GEMINI_BASE_URL_STORAGE, trimmed);
+    } else {
+      localStorage.removeItem(GEMINI_BASE_URL_STORAGE);
+    }
   } catch {
     // ignore
   }
@@ -114,10 +216,42 @@ export function caloriesFromMacros(protein: number, carbs: number, fats: number)
   return Math.round((Number(protein) || 0) * 4 + (Number(carbs) || 0) * 4 + (Number(fats) || 0) * 9);
 }
 
+/** Sum scaled macros across itemized food breakdown (single source of truth for UI & AI totals). */
+export function sumBreakdownItems(items: FoodBreakdownItem[]): {
+  calories: number;
+  protein: number;
+  carbs: number;
+  fats: number;
+} {
+  let protein = 0;
+  let carbs = 0;
+  let fats = 0;
+  for (const item of items) {
+    const mult = item.multiplier ?? 1;
+    if (mult <= 0) continue;
+    protein += (Number(item.protein) || 0) * mult;
+    carbs += (Number(item.carbs) || 0) * mult;
+    fats += (Number(item.fats) || 0) * mult;
+  }
+  const p = Math.round(protein * 10) / 10;
+  const c = Math.round(carbs * 10) / 10;
+  const f = Math.round(fats * 10) / 10;
+  return {
+    calories: caloriesFromMacros(p, c, f),
+    protein: p,
+    carbs: c,
+    fats: f,
+  };
+}
+
 function num(value: unknown): number {
   if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
   const match = String(value ?? '').replace(/,/g, '').match(/-?\d+(?:\.\d+)?/);
   return match ? Number(match[0]) : 0;
+}
+
+function clampNonNeg(n: number): number {
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 function macrosOf(raw: any) {
@@ -132,12 +266,26 @@ function macrosOf(raw: any) {
         ? raw
         : raw.macros || raw.nutrition || raw.nutrients || raw.total || raw
       : {};
-  const protein = Math.round(num(src?.protein ?? src?.proteins ?? src?.protein_g ?? src?.proteinGrams) * 10) / 10;
-  const carbs = Math.round(num(src?.carbs ?? src?.carbohydrates ?? src?.carbohydrate ?? src?.carbs_g ?? src?.carb) * 10) / 10;
-  const fats = Math.round(num(src?.fats ?? src?.fat ?? src?.total_fat ?? src?.totalFat ?? src?.fat_g) * 10) / 10;
-  let calories = Math.round(num(src?.calories ?? src?.kcal ?? src?.energy_kcal ?? src?.energy ?? src?.cal));
-  if (calories <= 0 && (protein > 0 || carbs > 0 || fats > 0)) {
-    calories = Math.round(protein * 4 + carbs * 4 + fats * 9);
+  const protein = Math.round(clampNonNeg(num(src?.protein ?? src?.proteins ?? src?.protein_g ?? src?.proteinGrams)) * 10) / 10;
+  const carbs = Math.round(clampNonNeg(num(src?.carbs ?? src?.carbohydrates ?? src?.carbohydrate ?? src?.carbs_g ?? src?.carb)) * 10) / 10;
+  const fats = Math.round(clampNonNeg(num(src?.fats ?? src?.fat ?? src?.total_fat ?? src?.totalFat ?? src?.fat_g)) * 10) / 10;
+  const rawCalories = Math.round(clampNonNeg(num(src?.calories ?? src?.kcal ?? src?.energy_kcal ?? src?.energy ?? src?.cal)));
+  const computed = caloriesFromMacros(protein, carbs, fats);
+
+  // If raw calories is missing or wildly off from Atwater (e.g. model forgot to convert kJ -> kcal), reconcile
+  let calories = rawCalories;
+  if (computed > 0) {
+    if (calories <= 0) {
+      calories = computed;
+    } else {
+      const ratio = calories / computed;
+      if (ratio > 3.5 && ratio < 4.7) {
+        // Classic kJ mistakenly reported as kcal (4.184x)
+        calories = Math.round(calories / 4.184);
+      } else if (Math.abs(calories - computed) > Math.max(45, computed * 0.25)) {
+        calories = computed;
+      }
+    }
   }
   return { calories, protein, carbs, fats };
 }
@@ -146,13 +294,78 @@ function hasMacros(m: { calories: number; protein: number; carbs: number; fats: 
   return m.calories > 0 || m.protein > 0 || m.carbs > 0 || m.fats > 0;
 }
 
+function normalizeConfidence(raw: unknown): 'high' | 'medium' | 'low' | undefined {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'high' || s === '高') return 'high';
+  if (s === 'medium' || s === 'mid' || s === '中') return 'medium';
+  if (s === 'low' || s === '低') return 'low';
+  return undefined;
+}
+
+function parseBreakdownItems(raw: any): FoodBreakdownItem[] {
+  const list: any[] = Array.isArray(raw?.items)
+    ? raw.items
+    : Array.isArray(raw?.breakdown)
+    ? raw.breakdown
+    : Array.isArray(raw?.components)
+    ? raw.components
+    : [];
+
+  const parsed: FoodBreakdownItem[] = [];
+  for (let i = 0; i < Math.min(list.length, 12); i++) {
+    const entry = list[i];
+    if (!entry || typeof entry !== 'object') continue;
+    const name = String(entry.name ?? entry.item ?? entry.food ?? '').trim();
+    if (!name) continue;
+    const m = macrosOf(entry);
+    if (!hasMacros(m)) continue;
+    const grams = clampNonNeg(Math.round(num(entry.grams ?? entry.weightGrams ?? entry.weight_g)));
+    const portionRaw = String(entry.portion ?? entry.amount ?? '').trim();
+    const portion = portionRaw || (grams > 0 ? `約 ${grams}g` : '1 份');
+    const oilHint = Boolean(
+      entry.isHiddenOilOrSauce ??
+        entry.is_hidden_oil_or_sauce ??
+        /油|醬|汁|沙律醬|牛油|麻醬|獻汁|皮/.test(name)
+    );
+    parsed.push({
+      id: `item-${i + 1}-${Date.now().toString(36)}`,
+      name,
+      portion,
+      grams: grams > 0 ? grams : undefined,
+      calories: m.calories,
+      protein: m.protein,
+      carbs: m.carbs,
+      fats: m.fats,
+      isHiddenOilOrSauce: oilHint,
+      multiplier: 1,
+    });
+  }
+  return parsed;
+}
+
+function reconcileNutritionResult(raw: any, trustExactTotal: boolean): {
+  macros: { calories: number; protein: number; carbs: number; fats: number };
+  items: FoodBreakdownItem[];
+} {
+  const items = parseBreakdownItems(raw);
+  if (!trustExactTotal && items.length > 0) {
+    return {
+      macros: sumBreakdownItems(items),
+      items,
+    };
+  }
+  return {
+    macros: macrosOf(raw),
+    items,
+  };
+}
+
 function parseModelJson(text: string): any | null {
   const cleaned = String(text || '')
     .replace(/```json/gi, '')
     .replace(/```/g, '')
     .trim();
 
-  // Try extracting balanced JSON objects from the response
   const startIdx = cleaned.indexOf('{');
   const endIdx = cleaned.lastIndexOf('}');
   if (startIdx < 0 || endIdx <= startIdx) return null;
@@ -161,7 +374,6 @@ function parseModelJson(text: string): any | null {
   try {
     return JSON.parse(candidate);
   } catch {
-    // Fallback: scan for the last {...} block containing "calories" or "protein"
     const blocks = cleaned.match(/\{[^{}]*\}/g) || [];
     for (let i = blocks.length - 1; i >= 0; i--) {
       try {
@@ -174,7 +386,8 @@ function parseModelJson(text: string): any | null {
             'found' in parsed ||
             'brand' in parsed ||
             'muscle' in parsed ||
-            'name' in parsed)
+            'name' in parsed ||
+            'options' in parsed)
         ) {
           return parsed;
         }
@@ -191,94 +404,508 @@ function cleanNote(raw?: string): string {
     .replace(/[\u0000-\u001f\u007f]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 180);
+    .slice(0, 240);
 }
 
+/* =====================================================================
+ * Structured Output Schemas (for Gemini Interactions API response_format)
+ * ===================================================================== */
+
+const FOOD_ESTIMATE_SCHEMA = {
+  type: 'object',
+  properties: {
+    found: { type: 'boolean' },
+    name: { type: 'string' },
+    calories: { type: 'number' },
+    protein: { type: 'number' },
+    carbs: { type: 'number' },
+    fats: { type: 'number' },
+    baseAmount: { type: 'number' },
+    unit: { type: 'string' },
+    portionNote: { type: 'string' },
+    scaleCue: { type: 'string' },
+    confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          portion: { type: 'string' },
+          grams: { type: 'number' },
+          calories: { type: 'number' },
+          protein: { type: 'number' },
+          carbs: { type: 'number' },
+          fats: { type: 'number' },
+          isHiddenOilOrSauce: { type: 'boolean' },
+        },
+        required: ['name', 'portion', 'calories', 'protein', 'carbs', 'fats'],
+      },
+    },
+  },
+  required: ['found', 'name', 'calories', 'protein', 'carbs', 'fats', 'baseAmount', 'unit', 'portionNote', 'items'],
+};
+
+const BREAKDOWN_JSON_SHAPE = `{
+  "found": boolean,
+  "name": string,
+  "calories": number,
+  "protein": number,
+  "carbs": number,
+  "fats": number,
+  "baseAmount": number,
+  "unit": string,
+  "scaleCue": string,
+  "confidence": "high" | "medium" | "low",
+  "portionNote": string,
+  "items": [
+    {
+      "name": string,
+      "portion": string,
+      "grams": number,
+      "calories": number,
+      "protein": number,
+      "carbs": number,
+      "fats": number,
+      "isHiddenOilOrSauce": boolean
+    }
+  ]
+}`;
+
+const HK_CALIBRATION_GUIDE = `Hong Kong CFS & local dining calibration anchors (use these realistic weights & macros, do NOT undercount oil/carbs):
+- Cooked white rice: 1 standard HK rice bowl ≈ 200g (260 kcal, P 5g, C 57g, F 0.5g); cha chaan teng oval plate rice ≈ 280–340g; 少飯 ≈ 180–210g; 半碗/半飯 ≈ 120–150g.
+- Noodles (cooked): Cart noodle / instant noodle pack ≈ 220–260g cooked (instant noodle fried cake ≈ 360–420 kcal, F 16g; rice vermicelli 米粉/米線 ≈ 240–280 kcal, F 1g).
+- Siu Mei (燒味, edible meat weight):
+  * Char Siu (叉燒): regular semi-fatty ≈ 280 kcal/100g (P 22, C 10, F 17); lean (瘦叉) ≈ 210 kcal/100g (P 26, C 8, F 8).
+  * Roast Duck / Goose (燒鴨/燒鵝) with skin ≈ 320–360 kcal/100g (P 19, F 27–31); skinless ≈ 200 kcal/100g.
+  * Poached / Soy Sauce Chicken (白切雞/油雞): with skin ≈ 210 kcal/100g (P 23, F 12); skinless (去皮) ≈ 160 kcal/100g (P 27, F 5).
+  * Roast Pork (燒肉) ≈ 360–400 kcal/100g (P 21, F 32).
+- Hidden cooking oil / gravy / sauce (CRITICAL — separate item with isHiddenOilOrSauce: true):
+  * Cantonese stir-fry / cha chaan teng wok dish / fried rice / fried noodles: usually 1–2 tbsp oil (12–24g fat, 110–215 kcal).
+  * Thick gravy / curry / baked cheese / sweet siu mei glaze / ginger-scallion oil (薑蓉): 70–220 kcal depending on coverage.
+  * Only omit or reduce if steamed (清蒸/白烚), poached, air-fried, or user explicitly notes 走汁/少油/走油.
+- Drinks: HK milk tea / regular iced lemon tea ≈ 150–190 kcal; 少甜 ≈ 90–120 kcal; 走甜凍檸茶 ≈ 10 kcal; zero-sugar tea/coffee ≈ 0–15 kcal.`;
+
 function buildTextPrompt(query: string): string {
-  return `You are a Hong Kong dietitian. Estimate total nutrition macros for the meal/food below. ALWAYS return realistic positive numbers (> 0). NEVER return 0 for an actual meal or drink.
+  return `You are a senior Hong Kong registered dietitian. Estimate total nutrition macros for the meal/food below by breaking it down item-by-item FIRST, then summing accurately. ALWAYS return realistic positive numbers (> 0) for actual food/drink.
 
 User meal text: "${query}"
 
-Rules:
-- Users often write a whole Hong Kong combo meal in one Cantonese string without spaces (e.g. siu mei combo + rice modifier + salted egg + drink). Identify EVERY food and drink item, apply every modifier, and SUM all items into ONE combined total.
-- Cantonese modifiers: 去皮 / 皮走 / 走皮 = skinless; 走汁 = no sauce; 飯一半 / 走飯一半 / 半碗飯 / 少飯 = half rice; 走飯 = no rice; 半隻 = half; 少甜 = less sugar; 少冰 = less ice; 飲一半湯 = half soup.
-- 一盒 / 一罐 / 一支 plus a stated ml/g size means ONE pack of that size. Scale per-100g/100ml nutrition to that pack size.
-- A Hong Kong meal combo, rice plate, noodle bowl, or drink order is baseAmount: 1, unit: "serving" unless a specific gram weight is written.
-- Use plain numbers only (never "45g"). calories must approximately equal protein*4 + carbs*4 + fats*9.
-- portionNote: ONE short Traditional Chinese / Cantonese sentence listing the items and assumed portions summed.
+${HK_CALIBRATION_GUIDE}
 
-Example output:
-{"name":"叉燒雞飯（走皮少飯）+ 凍檸茶少甜","calories":720,"protein":42,"carbs":82,"fats":24,"baseAmount":1,"unit":"serving","portionNote":"以去皮切雞、叉燒、半碗白飯及少甜凍檸茶合計估算。"}
+Rules:
+- Users often write a full Hong Kong combo meal in one Cantonese string without spaces. Identify EVERY food, drink, and hidden cooking oil/sauce component in "items[]", apply every modifier, and sum all items into the top-level totals.
+- Cantonese modifiers: 去皮 / 皮走 / 走皮 = skinless; 走汁 = no sauce; 走油 / 少油 = no/less oil; 飯一半 / 走飯一半 / 半碗飯 / 少飯 = half/less rice; 走飯 = no rice; 半隻 = half; 少甜 = less sugar; 走甜 = unsweetened; 少冰 = less ice; 飲一半湯 = half soup.
+- 一盒 / 一罐 / 一支 plus a stated ml/g size means ONE pack of that size. Scale per-100g/100ml nutrition to that pack size.
+- A Hong Kong meal combo, rice plate, noodle bowl, or drink order uses baseAmount: 1, unit: "serving" unless a specific gram weight is written.
+- Every item must have realistic grams, calories ≈ protein*4 + carbs*4 + fats*9, and plain numbers only (never "45g").
+- Top-level calories/protein/carbs/fats MUST equal the exact sum of items[].
+- Set found to false, scaleCue to "文字份量推算", and confidence to "high" (packaged/exact weight) or "medium" (standard HK portion).
+- portionNote: ONE concise Hong Kong Cantonese sentence summarizing key assumptions.
 
 Return ONLY valid JSON matching this schema (no markdown, no extra text):
-${TEXT_JSON_SHAPE}`;
+${BREAKDOWN_JSON_SHAPE}`;
 }
 
 function buildPhotoPrompt(mode: 'label' | 'dish', note?: string): string {
   const base =
     mode === 'label'
-      ? `Look at this photo. Prefer reading a printed nutrition facts label.
+      ? `You are a Hong Kong registered dietitian reading a food/beverage nutrition facts label photo.
 
 Rules:
-- If calories and macros are readable on a nutrition label, set found to true and extract values for 1 labeled serving.
-- If the label is per 100g or per 100ml and a single pack weight/volume is visible, scale the numbers to 1 pack and mention that in portionNote.
-- If no label is readable, estimate 1 typical Hong Kong portion of the visible food, set found to false, and mention in portionNote that it is a visual estimate.
-- If the photo does not show food or a nutrition label, return 0 for calories/protein/carbs/fats and explain in portionNote.
-- Numbers must be plain numbers (not "23g"). calories should be close to protein*4 + carbs*4 + fats*9.
-- portionNote must be ONE short Traditional Chinese / Cantonese sentence.
+- If a printed nutrition facts label is readable, set found to true and confidence to "high".
+- Watch closely for ENERGY UNITS! Hong Kong / China / Australia labels often print energy in kJ (千焦) instead of kcal (千卡). ALWAYS convert kJ to kcal by dividing by 4.184!
+- Extract values for 1 labeled serving. If the label is per 100g or per 100ml and a single pack net weight/volume is visible on the packaging (or in the user note), scale the numbers to 1 full pack and explain the scaling in portionNote.
+- Put 1 entry in items[] matching the labeled food (with grams = serving/pack grams if known).
+- If NO nutrition label is readable, fall back to visual food estimation using Hong Kong portion standards (set found to false, break down every visible food + hidden oil/sauce in items[]).
+- If the photo does not show food or a nutrition label, return 0 for calories/protein/carbs/fats, items: [], and explain in portionNote.
+- Numbers must be plain numbers (not "23g"). portionNote must be ONE concise Hong Kong Cantonese sentence.
 
 Return ONLY valid JSON (no markdown):
-${JSON_SHAPE}`
-      : `Look at this food photo and estimate macros for 1 typical Hong Kong portion of what you see. Always return numbers if it is food.
+${BREAKDOWN_JSON_SHAPE}`
+      : `You are a senior Hong Kong registered dietitian and visual portion-size specialist. Analyze this food photo carefully and estimate nutrition macros with maximum realism.
+
+Step-by-step visual protocol:
+1. Reference scale: Identify visible visual anchors in the photo (chopsticks ~22cm, standard HK rice bowl ~11cm, cha chaan teng oval plate, soup spoon, takeaway container, drink cup/can, hand) and state what you used in "scaleCue" (short Cantonese phrase).
+2. Decompose into "items[]": List EVERY distinct food and drink component separately (e.g., rice/noodles, main protein with cut/skin state, vegetables, egg/sides, beverage). Estimate cooked edible weight in grams ("grams") and readable Cantonese portion ("portion", e.g. "約 250g（約 1.2 碗）").
+3. Account for hidden calories: Add a dedicated item with "isHiddenOilOrSauce": true for visible sheen/cooking oil, stir-fry wok oil, gravy, glaze, curry, cheese, creamy dressing, or fried batter—unless clearly steamed/boiled/plain or excluded by the user's note.
+4. Compute macros per item accurately using Hong Kong CFS / USDA standards so each item satisfies calories ≈ protein*4 + carbs*4 + fats*9.
+5. Sum all items[] into top-level calories, protein, carbs, fats. Set baseAmount: 1, unit: "serving", found: false.
+6. Set "confidence": "high" (clear simple single-ingredient food or clear scale), "medium" (typical multi-item meal), or "low" (obscured/buried/heavy sauce/unclear depth).
+
+${HK_CALIBRATION_GUIDE}
 
 Rules:
-- Multiple items on one plate/meal count together as 1 serving; name the main food items in Traditional Chinese (or common HK English/Chinese name).
-- Numbers must be plain numbers (not "23g"). calories should be close to protein*4 + carbs*4 + fats*9.
-- portionNote must be ONE short Traditional Chinese / Cantonese sentence describing the assumed portion.
-- Set found to false.
-- If the photo does not contain food, return 0 for calories/protein/carbs/fats and say so in portionNote.
+- Name the overall meal concisely in Traditional Chinese / HK Cantonese (e.g. "叉燒油雞飯（連汁）").
+- If the photo does not contain food, return 0 for all macros, items: [], and explain in portionNote.
+- portionNote: ONE concise Hong Kong Cantonese sentence explaining the main portion/oil assumptions.
 
 Return ONLY valid JSON (no markdown):
-${JSON_SHAPE}`;
+${BREAKDOWN_JSON_SHAPE}`;
 
   const cleaned = cleanNote(note);
   if (!cleaned) return base;
-  return `${base}\n\nUser note about portion / hidden items / cooking method (scale macros to match this note; a clearly readable printed nutrition label still wins): ${cleaned}`;
+  return `${base}\n\nCRITICAL USER NOTE (override visual assumptions for hidden items, portion eaten, cooking method, skin/sauce removal; a clearly readable printed nutrition label still wins): ${cleaned}`;
+}
+
+function buildRefinePrompt(previous: LabelLookup, correction: string): string {
+  const prevSummary = JSON.stringify({
+    name: previous.name,
+    calories: previous.calories,
+    protein: previous.protein,
+    carbs: previous.carbs,
+    fats: previous.fats,
+    portionNote: previous.portionNote,
+    items: (previous.items || []).map((it) => ({
+      name: it.name,
+      portion: it.portion,
+      grams: it.grams,
+      calories: it.calories,
+      protein: it.protein,
+      carbs: it.carbs,
+      fats: it.fats,
+      isHiddenOilOrSauce: it.isHiddenOilOrSauce,
+    })),
+  });
+
+  return `You are a senior Hong Kong registered dietitian refining a previous food nutrition estimate based on the user's real-world correction (and the original photo if attached).
+
+Previous estimate:
+${prevSummary}
+
+User's correction (TRUST THIS COMPLETELY over previous assumptions):
+"${cleanNote(correction)}"
+
+${HK_CALIBRATION_GUIDE}
+
+Rules:
+- Update the affected items[] (change weights, swap ingredients, remove skin/sauce/oil, adjust portion eaten, add missed items) while keeping unaffected items consistent.
+- Ensure every item satisfies calories ≈ protein*4 + carbs*4 + fats*9, and top-level totals equal the exact sum of items[].
+- Update "name" and "portionNote" (1 concise HK Cantonese sentence noting what was adjusted).
+- Set found to false, baseAmount to 1, unit to "serving".
+
+Return ONLY valid JSON (no markdown):
+${BREAKDOWN_JSON_SHAPE}`;
+}
+
+/* =====================================================================
+ * Transport 1: Google Gemini Official Interactions API (`v1/interactions`)
+ * ===================================================================== */
+
+interface ModelCallOptions {
+  requireNonZeroMacros?: boolean;
+  maxTokens?: number;
+  temperature?: number;
+  timeoutMs?: number;
+  thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high';
+  responseSchema?: Record<string, any>;
+  imageResolution?: 'low' | 'medium' | 'high';
+}
+
+interface UnifiedMessage {
+  role: 'system' | 'user' | 'assistant';
+  text?: string;
+  imageDataUrl?: string;
+}
+
+function splitDataUrl(dataUrl: string): { mimeType: string; base64: string } {
+  const comma = dataUrl.indexOf(',');
+  if (comma < 0) return { mimeType: 'image/jpeg', base64: dataUrl.replace(/\s/g, '') };
+  const meta = dataUrl.slice(0, comma);
+  const mimeMatch = meta.match(/data:(image\/[a-z0-9.+-]+);/i);
+  const mimeType = (mimeMatch?.[1] || 'image/jpeg').toLowerCase();
+  const base64 = dataUrl.slice(comma + 1).replace(/\s/g, '');
+  return { mimeType, base64 };
+}
+
+function extractGeminiInteractionText(payload: any): string {
+  if (typeof payload?.output_text === 'string' && payload.output_text.trim()) {
+    return payload.output_text;
+  }
+  // Interactions API v1: steps[] with type === 'model_output'
+  if (Array.isArray(payload?.steps)) {
+    const modelChunks: string[] = [];
+    for (const step of payload.steps) {
+      if (step?.type === 'model_output' && Array.isArray(step.content)) {
+        for (const part of step.content) {
+          if (part?.type === 'text' && typeof part.text === 'string') {
+            modelChunks.push(part.text);
+          }
+        }
+      }
+    }
+    if (modelChunks.length > 0) return modelChunks.join('\n');
+  }
+  // Fallback for older outputs[] shape if returned by a proxy
+  if (Array.isArray(payload?.outputs)) {
+    const outChunks: string[] = [];
+    for (const out of payload.outputs) {
+      if (out?.type === 'text' && typeof out.text === 'string') {
+        outChunks.push(out.text);
+      }
+    }
+    if (outChunks.length > 0) return outChunks.join('\n');
+  }
+  return '';
+}
+
+function buildGeminiInteractionPayload(
+  model: string,
+  messages: UnifiedMessage[],
+  opts: ModelCallOptions,
+  includeThinking: boolean,
+  includeSchema: boolean,
+  includeResolution: boolean
+): Record<string, any> {
+  const systemParts: string[] = [];
+  const turns: Array<{ role: string; content: any[] }> = [];
+
+  for (const msg of messages) {
+    if (msg.role === 'system') {
+      if (msg.text) systemParts.push(msg.text);
+      continue;
+    }
+    const content: any[] = [];
+    if (msg.text) {
+      content.push({ type: 'text', text: msg.text });
+    }
+    if (msg.imageDataUrl) {
+      const { mimeType, base64 } = splitDataUrl(msg.imageDataUrl);
+      const imageBlock: Record<string, any> = {
+        type: 'image',
+        data: base64,
+        mime_type: mimeType,
+      };
+      if (includeResolution && opts.imageResolution) {
+        imageBlock.resolution = opts.imageResolution;
+      }
+      content.push(imageBlock);
+    }
+    if (content.length > 0) {
+      turns.push({
+        role: msg.role === 'assistant' ? 'model' : 'user',
+        content,
+      });
+    }
+  }
+
+  // Single user turn can pass content array directly as `input` (canonical Interactions API format)
+  const input = turns.length === 1 && turns[0].role === 'user' ? turns[0].content : turns;
+
+  const generationConfig: Record<string, any> = {
+    max_output_tokens: opts.maxTokens ?? 1800,
+  };
+  if (includeThinking && opts.thinkingLevel) {
+    generationConfig.thinking_level = opts.thinkingLevel;
+  }
+
+  const body: Record<string, any> = {
+    model,
+    store: false,
+    input,
+    generation_config: generationConfig,
+  };
+
+  if (systemParts.length > 0) {
+    body.system_instruction = systemParts.join('\n\n');
+  }
+
+  if (includeSchema && opts.responseSchema) {
+    body.response_format = {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: opts.responseSchema,
+    };
+  } else {
+    body.response_format = {
+      type: 'text',
+      mime_type: 'application/json',
+    };
+  }
+
+  return body;
 }
 
 interface SingleAttemptResult {
   ok: boolean;
   raw?: any;
   modelUsed?: string;
-  fatal?: 'INVALID_KEY';
+  fatal?: 'INVALID_KEY' | 'GEO_BLOCKED';
   status?: number;
   reason?: string;
 }
 
-interface WaveResult {
-  ok: boolean;
-  raw?: any;
-  modelUsed?: string;
-  fatal?: 'INVALID_KEY';
-  failures?: string[];
+async function attemptGeminiModel(
+  apiKey: string,
+  model: string,
+  messages: UnifiedMessage[],
+  perModelTimeoutMs: number,
+  outerSignal: AbortSignal,
+  opts: ModelCallOptions
+): Promise<SingleAttemptResult> {
+  if (outerSignal.aborted) {
+    return { ok: false, reason: `${model}: timeout` };
+  }
+
+  const localController = new AbortController();
+  const onOuterAbort = () => localController.abort();
+  outerSignal.addEventListener('abort', onOuterAbort, { once: true });
+  const timer = setTimeout(() => localController.abort(), perModelTimeoutMs);
+
+  const endpoint = `${readGeminiBaseUrl()}/v1/interactions`;
+
+  try {
+    const send = (includeThinking: boolean, includeSchema: boolean, includeResolution: boolean) =>
+      fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: JSON.stringify(
+          buildGeminiInteractionPayload(model, messages, opts, includeThinking, includeSchema, includeResolution)
+        ),
+        signal: localController.signal,
+      });
+
+    let response = await send(true, Boolean(opts.responseSchema), Boolean(opts.imageResolution));
+    let payload = await response.json().catch(() => ({}));
+
+    // If a specific model rejects thinking_level / resolution / complex schema, retry once with lean options
+    if (
+      response.status === 400 &&
+      /thinking|resolution|schema|response_format|invalid_argument/i.test(
+        String(payload?.error?.message || payload?.error?.status || '')
+      ) &&
+      !/location is not supported|api key/i.test(String(payload?.error?.message || ''))
+    ) {
+      response = await send(false, false, false);
+      payload = await response.json().catch(() => ({}));
+    }
+
+    const errMsg = String(payload?.error?.message || payload?.message || response.status);
+
+    if (
+      response.status === 400 &&
+      /location is not supported|region|country/i.test(errMsg)
+    ) {
+      return { ok: false, fatal: 'GEO_BLOCKED', status: 400, reason: errMsg };
+    }
+
+    if (
+      response.status === 401 ||
+      response.status === 403 ||
+      /api[_\s]?key[_\s]?invalid|api key not valid|unauthenticated/i.test(errMsg)
+    ) {
+      return { ok: false, fatal: 'INVALID_KEY', status: response.status, reason: 'INVALID_KEY' };
+    }
+
+    if (!response.ok) {
+      if (response.status === 429) {
+        markModelRateLimited(`gemini:${model}`, 90_000);
+      }
+      return { ok: false, status: response.status, reason: `${model} (${response.status}): ${errMsg.slice(0, 140)}` };
+    }
+
+    const text = extractGeminiInteractionText(payload);
+    const parsed = parseModelJson(text);
+    if (!parsed) {
+      return { ok: false, reason: `${model}: invalid_json` };
+    }
+    if (opts.requireNonZeroMacros) {
+      const reconciled = reconcileNutritionResult(parsed, false);
+      if (!hasMacros(reconciled.macros)) {
+        return { ok: false, reason: `${model}: zero_macros` };
+      }
+    }
+
+    return { ok: true, raw: parsed, modelUsed: String(payload?.model || model) };
+  } catch (err: any) {
+    if (localController.signal.aborted) {
+      return { ok: false, reason: `${model}: timeout` };
+    }
+    return { ok: false, reason: `${model}: ${String(err?.message || err).slice(0, 100)}` };
+  } finally {
+    clearTimeout(timer);
+    outerSignal.removeEventListener('abort', onOuterAbort);
+  }
 }
 
-interface OpenRouterCallOptions {
-  requireNonZeroMacros?: boolean;
-  maxTokens?: number;
-  temperature?: number;
-  timeoutMs?: number;
+async function callGemini(
+  apiKey: string,
+  messages: UnifiedMessage[],
+  signal: AbortSignal,
+  tier: AiModelTier,
+  kind: 'text' | 'vision',
+  opts: ModelCallOptions
+): Promise<{ raw: any; modelUsed: string; providerUsed: AiProvider }> {
+  const baseModels = tier === 'free' ? GEMINI_FAST_MODELS : GEMINI_ACCURATE_MODELS;
+  // Prioritize models not currently cooling down from 429, keeping cooling ones as last resort
+  const ordered = [
+    ...baseModels.filter((m) => !isModelCoolingDown(`gemini:${m}`)),
+    ...baseModels.filter((m) => isModelCoolingDown(`gemini:${m}`)),
+  ];
+
+  const perModelTimeoutMs = opts.timeoutMs ?? (kind === 'vision' ? 24000 : 16000);
+  const failures: string[] = [];
+
+  for (const model of ordered) {
+    if (signal.aborted) break;
+    const res = await attemptGeminiModel(apiKey, model, messages, perModelTimeoutMs, signal, opts);
+    if (res.ok) {
+      return { raw: res.raw, modelUsed: res.modelUsed || model, providerUsed: 'gemini' };
+    }
+    if (res.fatal === 'INVALID_KEY') {
+      throw new Error('INVALID_KEY');
+    }
+    if (res.fatal === 'GEO_BLOCKED') {
+      throw new Error(
+        'Google Gemini API 唔支援香港 IP 直連：請開 VPN（如台灣／日本／新加坡／美國），或喺「設定 → 01 AI」填入代理網址，或暫轉 OpenRouter Key。'
+      );
+    }
+    failures.push(res.reason || `${model}: failed`);
+  }
+
+  const joined = failures.join(' | ');
+  if (/429|quota|resource_exhausted|rate/i.test(joined)) {
+    throw new Error('Gemini 免費額度暫時達每分鐘上限，請等幾秒再試，或喺設定切換「極速省額（Flash-Lite）」。');
+  }
+  if (signal.aborted || /timeout/i.test(joined)) {
+    throw new Error('Gemini 回應逾時，請檢查網絡或 VPN 連線再試一次。');
+  }
+  if (/failed to fetch|load failed|network/i.test(joined)) {
+    throw new Error('連唔到 Google Gemini 伺服器，請檢查網絡／VPN 或代理網址。');
+  }
+  const brief = failures[failures.length - 1]?.slice(0, 100) || '無可用 Gemini 模型回應';
+  throw new Error(`Gemini 估算暫時失敗（${brief}）。`);
 }
 
-async function attemptSingleModel(
+/* =====================================================================
+ * Transport 2: OpenRouter (Backward-compatible fallback with 429 cooldown)
+ * ===================================================================== */
+
+function toOpenRouterMessages(messages: UnifiedMessage[]): any[] {
+  return messages.map((msg) => {
+    if (msg.imageDataUrl) {
+      const content: any[] = [];
+      if (msg.text) content.push({ type: 'text', text: msg.text });
+      content.push({ type: 'image_url', image_url: { url: msg.imageDataUrl } });
+      return { role: msg.role, content };
+    }
+    return { role: msg.role, content: msg.text || '' };
+  });
+}
+
+async function attemptOpenRouterModel(
   key: string,
   model: string,
   messages: any[],
   perModelTimeoutMs: number,
   outerSignal: AbortSignal,
   requireNonZeroMacros: boolean,
-  maxTokens = 512,
-  temperature = 0.2
+  maxTokens = 1200,
+  temperature = 0.2,
+  allowReasoning = false
 ): Promise<SingleAttemptResult> {
   if (outerSignal.aborted) {
     return { ok: false, reason: `${model}: timeout` };
@@ -303,16 +930,15 @@ async function attemptSingleModel(
           model,
           messages,
           temperature,
-          max_tokens: disableReasoning ? maxTokens : Math.max(1536, maxTokens),
+          max_tokens: disableReasoning ? maxTokens : Math.max(1800, maxTokens),
           ...(disableReasoning ? { reasoning: { enabled: false } } : {}),
         }),
         signal: localController.signal,
       });
 
-    let response = await sendRequest(true);
+    let response = await sendRequest(!allowReasoning);
     let payload = await response.json().catch(() => ({}));
 
-    // If an upstream provider rejects `reasoning: { enabled: false }`, retry once without it
     if (response.status === 400 && /reasoning|unsupported|invalid/i.test(String(payload?.error?.message || ''))) {
       response = await sendRequest(false);
       payload = await response.json().catch(() => ({}));
@@ -323,6 +949,9 @@ async function attemptSingleModel(
     }
 
     if (!response.ok) {
+      if (response.status === 429) {
+        markModelRateLimited(`or:${model}`, 150_000);
+      }
       const errMsg = String(payload?.error?.message || payload?.error?.metadata?.raw || response.status).slice(0, 140);
       return { ok: false, status: response.status, reason: `${model} (${response.status}): ${errMsg}` };
     }
@@ -340,9 +969,11 @@ async function attemptSingleModel(
     if (!parsed) {
       return { ok: false, reason: `${model}: invalid_json` };
     }
-    const parsedMacros = macrosOf(parsed);
-    if (requireNonZeroMacros && !hasMacros(parsedMacros)) {
-      return { ok: false, reason: `${model}: zero_macros` };
+    if (requireNonZeroMacros) {
+      const reconciled = reconcileNutritionResult(parsed, false);
+      if (!hasMacros(reconciled.macros)) {
+        return { ok: false, reason: `${model}: zero_macros` };
+      }
     }
 
     return { ok: true, raw: parsed, modelUsed: String(payload?.model || model) };
@@ -357,95 +988,34 @@ async function attemptSingleModel(
   }
 }
 
-async function raceModelWave(
-  key: string,
-  waveModels: string[],
-  messages: any[],
-  perModelTimeoutMs: number,
-  outerSignal: AbortSignal,
-  requireNonZeroMacros: boolean,
-  maxTokens = 512,
-  temperature = 0.2
-): Promise<WaveResult> {
-  const waveController = new AbortController();
-  const onOuterAbort = () => waveController.abort();
-  outerSignal.addEventListener('abort', onOuterAbort, { once: true });
-
-  return new Promise((resolve) => {
-    let settled = false;
-    let remaining = waveModels.length;
-    const failures: string[] = [];
-
-    const finish = (result: WaveResult) => {
-      if (settled) return;
-      settled = true;
-      waveController.abort();
-      outerSignal.removeEventListener('abort', onOuterAbort);
-      resolve(result);
-    };
-
-    waveModels.forEach((model) => {
-      attemptSingleModel(
-        key,
-        model,
-        messages,
-        perModelTimeoutMs,
-        waveController.signal,
-        requireNonZeroMacros,
-        maxTokens,
-        temperature
-      ).then((res) => {
-        if (settled) return;
-        if (res.ok) {
-          finish({ ok: true, raw: res.raw, modelUsed: res.modelUsed });
-          return;
-        }
-        if (res.fatal === 'INVALID_KEY') {
-          finish({ ok: false, fatal: 'INVALID_KEY', failures: [res.reason || 'INVALID_KEY'] });
-          return;
-        }
-        failures.push(res.reason || `${model}: failed`);
-        remaining -= 1;
-        if (remaining <= 0) {
-          finish({ ok: false, failures });
-        }
-      });
-    });
-  });
-}
-
 async function callOpenRouter(
   apiKey: string,
-  messages: any[],
+  unifiedMessages: UnifiedMessage[],
   signal: AbortSignal,
-  tier?: AiModelTier,
-  kind: 'text' | 'vision' = 'text',
-  opts?: OpenRouterCallOptions
-): Promise<{ raw: any; modelUsed: string }> {
+  tier: AiModelTier,
+  kind: 'text' | 'vision',
+  opts: ModelCallOptions
+): Promise<{ raw: any; modelUsed: string; providerUsed: AiProvider }> {
   const key = apiKey.trim();
-  if (!key) {
-    throw new Error('KEY_REQUIRED');
-  }
-
-  const activeTier = tier || readAiModelTier();
-  const perModelTimeoutMs = opts?.timeoutMs ?? (kind === 'vision' ? 15000 : 12000);
-  const maxTokens = opts?.maxTokens ?? 512;
-  const temperature = opts?.temperature ?? 0.2;
-  const requireNonZeroMacros =
-    opts?.requireNonZeroMacros ??
-    (kind === 'text' && !messages.some((m) => String(m?.content || '').includes('MACHINE_SCHEMA')));
+  const messages = toOpenRouterMessages(unifiedMessages);
+  const perModelTimeoutMs = opts.timeoutMs ?? (kind === 'vision' ? 18000 : 14000);
+  const maxTokens = opts.maxTokens ?? 1200;
+  const temperature = opts.temperature ?? 0.2;
+  const requireNonZeroMacros = opts.requireNonZeroMacros ?? false;
+  const allowReasoning = kind === 'vision';
   const failures: string[] = [];
 
-  // 1) Try fast paid Flash models first if in 'auto' mode and account isn't known $0 credit
   const isKnownZeroCredit =
     paidZeroCreditCache !== null &&
     paidZeroCreditCache.key === key &&
     paidZeroCreditCache.until > Date.now();
 
-  if (activeTier !== 'free' && !isKnownZeroCredit) {
-    for (const model of PAID_FLASH_MODELS) {
+  // 1) Try fast paid Vision/Text models first if in 'auto' mode and account isn't known $0 credit
+  if (tier !== 'free' && !isKnownZeroCredit) {
+    const paidModels = kind === 'vision' ? OPENROUTER_PAID_VISION_MODELS : OPENROUTER_PAID_TEXT_MODELS;
+    for (const model of paidModels) {
       if (signal.aborted) break;
-      const res = await attemptSingleModel(
+      const res = await attemptOpenRouterModel(
         key,
         model,
         messages,
@@ -453,11 +1023,12 @@ async function callOpenRouter(
         signal,
         requireNonZeroMacros,
         maxTokens,
-        temperature
+        temperature,
+        allowReasoning
       );
       if (res.ok) {
         paidZeroCreditCache = null;
-        return { raw: res.raw, modelUsed: res.modelUsed };
+        return { raw: res.raw, modelUsed: res.modelUsed || model, providerUsed: 'openrouter' };
       }
       if (res.fatal === 'INVALID_KEY') {
         throw new Error('INVALID_KEY');
@@ -470,47 +1041,82 @@ async function callOpenRouter(
     }
   }
 
-  // 2) Race diverse $0 free models in parallel pairs so one slow/rate-limited node never stalls the request
-  const waves = kind === 'vision' ? FREE_VISION_WAVES : FREE_TEXT_WAVES;
-  for (const wave of waves) {
+  // 2) Sequential single-model failover for $0 free models (avoids double-burning rate limits)
+  const freePool = kind === 'vision' ? OPENROUTER_FREE_VISION_MODELS : OPENROUTER_FREE_TEXT_MODELS;
+  const orderedFree = [
+    ...freePool.filter((m) => !isModelCoolingDown(`or:${m}`)),
+    ...freePool.filter((m) => isModelCoolingDown(`or:${m}`)),
+  ];
+
+  for (const model of orderedFree) {
     if (signal.aborted) break;
-    const waveRes = await raceModelWave(
+    const res = await attemptOpenRouterModel(
       key,
-      wave,
+      model,
       messages,
       perModelTimeoutMs,
       signal,
       requireNonZeroMacros,
       maxTokens,
-      temperature
+      temperature,
+      false
     );
-    if (waveRes.ok) {
-      return { raw: waveRes.raw, modelUsed: waveRes.modelUsed };
+    if (res.ok) {
+      return { raw: res.raw, modelUsed: res.modelUsed || model, providerUsed: 'openrouter' };
     }
-    if (waveRes.fatal === 'INVALID_KEY') {
+    if (res.fatal === 'INVALID_KEY') {
       throw new Error('INVALID_KEY');
     }
-    failures.push(...(waveRes.failures || []));
+    failures.push(res.reason || `${model}: failed`);
   }
 
   const joined = failures.join(' | ');
   if (/data policy|settings\/privacy|free model publication/i.test(joined)) {
-    throw new Error('免費模型需先開權限：請去 openrouter.ai/settings/privacy 開啟「Enable free endpoints」開關（只需開一次）。');
+    throw new Error('OpenRouter 免費模型需先開權限：去 openrouter.ai/settings/privacy 開啟「Enable free endpoints」。');
   }
   if (/rate limit|429|temporarily rate-limited/i.test(joined)) {
-    throw new Error('免費模型暫時繁忙（Rate Limit），請等 10 秒再試，或者喺 OpenRouter 入少少 Credit 用極速 Gemini Flash。');
+    throw new Error('OpenRouter 免費節點塞車（429）：建議改貼 Google Gemini API Key（AIza...）直連，更快更準。');
   }
   if (signal.aborted || /timeout/i.test(joined)) {
-    throw new Error('免費 AI 節點回應逾時，請再試一次，或者喺 OpenRouter 增值 US$5 改用極速 Gemini Flash。');
+    throw new Error('AI 回應逾時，請再試一次，或改貼 Google Gemini API Key（AIza...）。');
   }
   if (/credits|402|insufficient/i.test(joined)) {
-    throw new Error('OpenRouter 免費額度未開或餘額不足：請去 openrouter.ai/settings/privacy 開啟免費模型，或增值少少 Credit。');
+    throw new Error('OpenRouter 餘額不足：請開啟免費模型權限、增值少少 Credit，或改貼 Google Gemini API Key。');
   }
   const briefReason = failures[failures.length - 1]?.slice(0, 90) || '無可用模型回應';
   throw new Error(`AI 估算暫時失敗（${briefReason}）。`);
 }
 
-/** Direct browser -> OpenRouter text nutrition lookup (HK-compatible, zero Netlify). */
+/* =====================================================================
+ * Unified Dispatcher (Auto-routes Gemini `AIza...` vs OpenRouter `sk-or-...`)
+ * ===================================================================== */
+
+async function callAi(
+  apiKey: string,
+  messages: UnifiedMessage[],
+  signal: AbortSignal,
+  tierOverride: AiModelTier | undefined,
+  kind: 'text' | 'vision',
+  opts: ModelCallOptions = {}
+): Promise<{ raw: any; modelUsed: string; providerUsed: AiProvider }> {
+  const key = apiKey.trim();
+  if (!key) {
+    throw new Error('KEY_REQUIRED');
+  }
+  const activeTier = tierOverride || readAiModelTier();
+  const provider = detectAiProvider(key);
+
+  if (provider === 'gemini') {
+    return callGemini(key, messages, signal, activeTier, kind, opts);
+  }
+  return callOpenRouter(key, messages, signal, activeTier, kind, opts);
+}
+
+/* =====================================================================
+ * Public Nutrition AI Functions (Text, Photo, One-Sentence Refine)
+ * ===================================================================== */
+
+/** Text nutrition estimation with itemized Hong Kong breakdown. */
 export async function lookupNutritionLabel(
   query: string,
   apiKeyOverride?: string,
@@ -520,17 +1126,23 @@ export async function lookupNutritionLabel(
   if (!key) throw new Error('KEY_REQUIRED');
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 40000);
+  const timer = setTimeout(() => controller.abort(), 45000);
   try {
-    const { raw, modelUsed } = await callOpenRouter(
+    const { raw, modelUsed, providerUsed } = await callAi(
       key,
-      [{ role: 'user', content: buildTextPrompt(query) }],
+      [{ role: 'user', text: buildTextPrompt(query) }],
       controller.signal,
       tierOverride,
-      'text'
+      'text',
+      {
+        requireNonZeroMacros: true,
+        maxTokens: 1600,
+        thinkingLevel: 'low',
+        responseSchema: FOOD_ESTIMATE_SCHEMA,
+      }
     );
 
-    const macros = macrosOf(raw);
+    const { macros, items } = reconcileNutritionResult(raw, false);
     if (!hasMacros(macros)) {
       return {
         found: false,
@@ -543,9 +1155,11 @@ export async function lookupNutritionLabel(
         baseAmount: 1,
         unit: 'serving',
         portionNote: String(raw?.portionNote || '').trim(),
+        items: [],
         sourceUrl: '',
         sourceTitle: '',
         modelUsed,
+        providerUsed,
         message: '搵唔到呢款食物嘅營養數字，可以開 Google 或者自己填。',
       };
     }
@@ -559,17 +1173,21 @@ export async function lookupNutritionLabel(
       baseAmount: num(raw?.baseAmount) || 1,
       unit: String(raw?.unit || 'serving').trim() || 'serving',
       portionNote: String(raw?.portionNote || '').trim(),
+      scaleCue: String(raw?.scaleCue || '').trim() || undefined,
+      confidence: normalizeConfidence(raw?.confidence),
+      items,
       sourceUrl: '',
       sourceTitle: '',
       modelUsed,
-      message: `AI 估算（${shortModel}），確認先入帳。`,
+      providerUsed,
+      message: `AI 拆件估算（${shortModel}），可微調單項份量。`,
     };
   } finally {
     clearTimeout(timer);
   }
 }
 
-/** Direct browser -> OpenRouter photo nutrition estimate (HK-compatible, zero Netlify). */
+/** Photo nutrition estimation / label OCR with itemized breakdown & scale calibration. */
 export async function estimateFromPhoto(
   dataUrl: string,
   mode: 'label' | 'dish',
@@ -586,27 +1204,27 @@ export async function estimateFromPhoto(
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 42000);
+  const timer = setTimeout(() => controller.abort(), 50000);
   try {
     const prompt = buildPhotoPrompt(mode, note);
-    const { raw, modelUsed } = await callOpenRouter(
+    const { raw, modelUsed, providerUsed } = await callAi(
       key,
-      [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: prompt },
-            { type: 'image_url', image_url: { url: dataUrl } },
-          ],
-        },
-      ],
+      [{ role: 'user', text: prompt, imageDataUrl: dataUrl }],
       controller.signal,
       tierOverride,
-      'vision'
+      'vision',
+      {
+        requireNonZeroMacros: false,
+        maxTokens: 2048,
+        thinkingLevel: mode === 'dish' ? 'medium' : 'low',
+        imageResolution: 'high',
+        responseSchema: FOOD_ESTIMATE_SCHEMA,
+      }
     );
 
-    const macros = macrosOf(raw);
-    const labelRead = mode === 'label' && raw?.found === true && hasMacros(macros);
+    const labelRead = mode === 'label' && raw?.found === true;
+    const { macros, items } = reconcileNutritionResult(raw, labelRead);
+    const finalLabelRead = labelRead && hasMacros(macros);
     const shortModel = modelUsed.split('/').pop() || modelUsed;
 
     if (!hasMacros(macros)) {
@@ -621,30 +1239,106 @@ export async function estimateFromPhoto(
         baseAmount: 1,
         unit: 'serving',
         portionNote: String(raw?.portionNote || '').trim(),
+        items: [],
         sourceUrl: '',
         sourceTitle: '',
         modelUsed,
+        providerUsed,
         message: '張相睇唔到清晰食物或營養標籤，數字留空可以自己填。',
       };
     }
 
     return {
-      found: labelRead,
-      estimated: !labelRead,
+      found: finalLabelRead,
+      estimated: !finalLabelRead,
       name: String(raw?.name || 'Photo').trim() || 'Photo',
       ...macros,
       baseAmount: num(raw?.baseAmount) || 1,
       unit: String(raw?.unit || 'serving').trim() || 'serving',
       portionNote: String(raw?.portionNote || '').trim(),
+      scaleCue: String(raw?.scaleCue || '').trim() || undefined,
+      confidence: normalizeConfidence(raw?.confidence) ?? (finalLabelRead ? 'high' : 'medium'),
+      items,
       sourceUrl: '',
       sourceTitle: '',
       modelUsed,
-      message: labelRead ? `已讀取營養標籤（${shortModel}），確認先入帳。` : `相片 AI 估算（${shortModel}），確認先入帳。`,
+      providerUsed,
+      message: finalLabelRead
+        ? `已讀取營養標籤（${shortModel}），確認先入帳。`
+        : `相片 AI 拆件估算（${shortModel}），可微調份量或補句重估。`,
     };
   } finally {
     clearTimeout(timer);
   }
 }
+
+/** One-sentence Cantonese follow-up refinement using the previous breakdown (and original photo if present). */
+export async function refineFoodEstimate(
+  previous: LabelLookup,
+  correction: string,
+  imageDataUrl?: string,
+  apiKeyOverride?: string,
+  tierOverride?: AiModelTier
+): Promise<LabelLookup> {
+  const key = (apiKeyOverride ?? readAiApiKey()).trim();
+  if (!key) throw new Error('KEY_REQUIRED');
+
+  const cleanedCorrection = cleanNote(correction);
+  if (!cleanedCorrection) throw new Error('請輸入你想補充或修正嘅細節。');
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 45000);
+  const hasImage = Boolean(imageDataUrl && imageDataUrl.startsWith('data:image/'));
+  try {
+    const prompt = buildRefinePrompt(previous, cleanedCorrection);
+    const { raw, modelUsed, providerUsed } = await callAi(
+      key,
+      [
+        {
+          role: 'user',
+          text: prompt,
+          ...(hasImage ? { imageDataUrl } : {}),
+        },
+      ],
+      controller.signal,
+      tierOverride,
+      hasImage ? 'vision' : 'text',
+      {
+        requireNonZeroMacros: true,
+        maxTokens: 2048,
+        thinkingLevel: 'low',
+        imageResolution: hasImage ? 'high' : undefined,
+        responseSchema: FOOD_ESTIMATE_SCHEMA,
+      }
+    );
+
+    const { macros, items } = reconcileNutritionResult(raw, false);
+    const shortModel = modelUsed.split('/').pop() || modelUsed;
+    return {
+      found: false,
+      estimated: true,
+      name: String(raw?.name || previous.name).trim() || previous.name,
+      ...macros,
+      baseAmount: num(raw?.baseAmount) || previous.baseAmount || 1,
+      unit: String(raw?.unit || previous.unit || 'serving').trim() || 'serving',
+      portionNote: String(raw?.portionNote || '').trim(),
+      scaleCue: String(raw?.scaleCue || previous.scaleCue || '').trim() || undefined,
+      confidence: normalizeConfidence(raw?.confidence) ?? 'high',
+      items,
+      sourceUrl: '',
+      sourceTitle: '',
+      modelUsed,
+      providerUsed,
+      message: `已按你嘅補充重新估算（${shortModel}）。`,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* =====================================================================
+ * Gym Machine Identification (Photo & Text)
+ * ===================================================================== */
 
 export interface IdentifiedGymMachine {
   brand: string;
@@ -728,7 +1422,7 @@ Rules:
 Return ONLY valid JSON (no markdown):
 {"brand": string, "series": string, "code": string, "name": string, "zh": string, "load": "plate"|"pin"|"cable"|"free"|"bodyweight", "muscle": string, "unilateral": boolean, "tip": string}`;
 
-/** Identify a gym machine from a photo of the machine or its serial/instruction placard via OpenRouter Vision. */
+/** Identify a gym machine from a photo of the machine or its serial/instruction placard. */
 export async function identifyGymMachineFromPhoto(
   dataUrl: string,
   note?: string,
@@ -742,26 +1436,24 @@ export async function identifyGymMachineFromPhoto(
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 42000);
+  const timer = setTimeout(() => controller.abort(), 45000);
   try {
     const cleanedNote = cleanNote(note);
     const prompt = cleanedNote
       ? `${MACHINE_PROMPT_SPEC}\n\nUser hint: ${cleanedNote}`
       : MACHINE_PROMPT_SPEC;
-    const { raw, modelUsed } = await callOpenRouter(
+    const { raw, modelUsed } = await callAi(
       key,
-      [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: prompt },
-            { type: 'image_url', image_url: { url: dataUrl } },
-          ],
-        },
-      ],
+      [{ role: 'user', text: prompt, imageDataUrl: dataUrl }],
       controller.signal,
       tierOverride,
-      'vision'
+      'vision',
+      {
+        requireNonZeroMacros: false,
+        maxTokens: 1024,
+        thinkingLevel: 'low',
+        imageResolution: 'high',
+      }
     );
 
     const shortModel = modelUsed.split('/').pop() || modelUsed;
@@ -795,12 +1487,17 @@ export async function identifyGymMachineFromText(
   const timer = setTimeout(() => controller.abort(), 36000);
   try {
     const prompt = `${MACHINE_PROMPT_SPEC}\n\nMachine text / model number provided by user: "${cleanNote(query)}"`;
-    const { raw, modelUsed } = await callOpenRouter(
+    const { raw, modelUsed } = await callAi(
       key,
-      [{ role: 'user', content: prompt }],
+      [{ role: 'user', text: prompt }],
       controller.signal,
       tierOverride,
-      'text'
+      'text',
+      {
+        requireNonZeroMacros: false,
+        maxTokens: 1024,
+        thinkingLevel: 'low',
+      }
     );
     const shortModel = modelUsed.split('/').pop() || modelUsed;
     return {
@@ -956,25 +1653,22 @@ export async function askMealAdvisor(
   if (!trimmedQuery) throw new Error('請先輸入你今日嘅飲食情況或問題。');
 
   const systemPrompt = buildMealAdvisorPrompt(context);
-  const messages: Array<{ role: string; content: string }> = [
-    { role: 'system', content: systemPrompt },
-  ];
+  const messages: UnifiedMessage[] = [{ role: 'system', text: systemPrompt }];
 
-  // Include up to last 4 compact turns so follow-up tweaks ("唔想食雞，轉牛肉") work smoothly
   const recentHistory = history.slice(-4);
   for (const turn of recentHistory) {
     if (!turn.text?.trim()) continue;
     messages.push({
       role: turn.role,
-      content: turn.text.trim().slice(0, 400),
+      text: turn.text.trim().slice(0, 400),
     });
   }
-  messages.push({ role: 'user', content: trimmedQuery });
+  messages.push({ role: 'user', text: trimmedQuery });
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 45000);
   try {
-    const { raw, modelUsed } = await callOpenRouter(
+    const { raw, modelUsed } = await callAi(
       key,
       messages,
       controller.signal,
@@ -982,9 +1676,10 @@ export async function askMealAdvisor(
       'text',
       {
         requireNonZeroMacros: false,
-        maxTokens: 1100,
+        maxTokens: 1600,
         temperature: 0.35,
-        timeoutMs: 18000,
+        timeoutMs: 22000,
+        thinkingLevel: 'low',
       }
     );
 

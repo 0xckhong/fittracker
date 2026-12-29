@@ -33,11 +33,15 @@ import { FoodLogEntry, FoodItem, UserProfile, MealType, DailyGoal, WorkoutSessio
 import {
   estimateFromPhoto,
   lookupNutritionLabel,
+  refineFoodEstimate,
+  sumBreakdownItems,
+  detectAiProvider,
   readFittrackerGate,
   saveFittrackerGate,
   googleNutritionSearchUrl,
   caloriesFromMacros,
   type LabelLookup,
+  type FoodBreakdownItem,
 } from '../services/aiNutrition';
 import { COMMON_FOOD_DATABASE } from '../commonFoods';
 import {
@@ -86,9 +90,9 @@ const getLocalDateString = (date: Date | number) => {
   return `${year}-${month}-${day}`;
 };
 
-/** iOS Safari kills the tab (A problem repeatedly occurred) on full-res HEIC → huge canvas / base64. Keep everything small. */
-const PHOTO_MAX_EDGE = 1024;
-const PHOTO_MAX_PIXELS = 1024 * 1024;
+/** iOS Safari kills the tab (A problem repeatedly occurred) on full-res HEIC → huge canvas / base64. Keep everything compact yet sharp enough for labels & food textures. */
+const PHOTO_MAX_EDGE = 1280;
+const PHOTO_MAX_PIXELS = 1280 * 1280;
 const PHOTO_MAX_DATA_CHARS = 5_500_000;
 const PHOTO_MAX_FILE_BYTES = 12_000_000;
 const PHOTO_MAX_RAW_FALLBACK_BYTES = 4_000_000;
@@ -679,6 +683,11 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
   const [aiFoodQuery, setAiFoodQuery] = useState('');
   const [isAiTextLoading, setIsAiTextLoading] = useState(false);
   const [labelHint, setLabelHint] = useState<LabelLookup | null>(null);
+  const [breakdownItems, setBreakdownItems] = useState<FoodBreakdownItem[]>([]);
+  const [refineQuery, setRefineQuery] = useState('');
+  const [isAiRefining, setIsAiRefining] = useState(false);
+  const [refineError, setRefineError] = useState<string | null>(null);
+  const lastScanImageRef = useRef<string | null>(null);
   const [gate, setGate] = useState(readFittrackerGate);
   const nativeIos = isNativeIos();
   const [showKeyInput, setShowKeyInput] = useState(() => !isNativeIos() && !readFittrackerGate());
@@ -901,6 +910,82 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
     setFavorites(prev => [...prev, food]);
   };
 
+  const closeAddModal = () => {
+    setShowAddModal(false);
+    setBreakdownItems([]);
+    setRefineQuery('');
+    setRefineError(null);
+    lastScanImageRef.current = null;
+  };
+
+  const handleItemMultiplier = (itemId: string, multiplier: number) => {
+    hapticLight();
+    setBreakdownItems((prev) => {
+      const next = prev.map((it) => (it.id === itemId ? { ...it, multiplier } : it));
+      const totals = sumBreakdownItems(next);
+      setNewFood((curr) => ({
+        ...curr,
+        calories: totals.calories,
+        protein: totals.protein,
+        carbs: totals.carbs,
+        fats: totals.fats,
+      }));
+      return next;
+    });
+  };
+
+  const handleRefineEstimate = async () => {
+    const correction = refineQuery.trim();
+    if (!correction || !labelHint) return;
+    if (!gate.trim()) {
+      setShowKeyInput(true);
+      setRefineError('請先貼入 Gemini API Key（AIza...）或 OpenRouter Key。');
+      return;
+    }
+    setIsAiRefining(true);
+    setRefineError(null);
+    try {
+      const currentSnapshot: LabelLookup = {
+        ...labelHint,
+        name: newFood.name || labelHint.name,
+        calories: Number(newFood.calories) || labelHint.calories,
+        protein: Number(newFood.protein) || labelHint.protein,
+        carbs: Number(newFood.carbs) || labelHint.carbs,
+        fats: Number(newFood.fats) || labelHint.fats,
+        items: breakdownItems.length > 0 ? breakdownItems.filter((it) => (it.multiplier ?? 1) > 0) : labelHint.items,
+      };
+      const updated = await refineFoodEstimate(
+        currentSnapshot,
+        correction,
+        lastScanImageRef.current || undefined,
+        gate
+      );
+      setLabelHint(updated);
+      setBreakdownItems(updated.items || []);
+      setNewFood((curr) => ({
+        ...curr,
+        name: updated.name || curr.name,
+        calories: updated.calories,
+        protein: updated.protein,
+        carbs: updated.carbs,
+        fats: updated.fats,
+        baseAmount: updated.baseAmount || 1,
+        unit: updated.unit || 'serving',
+      }));
+      setRefineQuery('');
+      hapticSuccess();
+    } catch (err: any) {
+      const raw = String(err?.message || err);
+      setRefineError(
+        raw.includes('INVALID_KEY')
+          ? 'API Key 無效或已過期，請檢查再試。'
+          : raw || '重新估算失敗，請再試一次。'
+      );
+    } finally {
+      setIsAiRefining(false);
+    }
+  };
+
   const handleSaveFavorite = async () => {
     if (!newFood.name) return;
     const food: FoodItem = {
@@ -917,7 +1002,7 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
     };
     setFavorites(prev => [...prev, food]);
     handleLogFood(food, food.baseAmount || 100, selectedMeal, logDate);
-    setShowAddModal(false);
+    closeAddModal();
     setNewFood({ name: '', calories: 0, protein: 0, carbs: 0, fats: 0, isFavorite: false, baseAmount: 100, unit: 'g', category: 'Other' });
   };
 
@@ -946,7 +1031,7 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
     const mode = scanModeRef.current;
     if (!file) return;
     if (!gate.trim()) {
-      alert('請先貼入 OpenRouter API Key（sk-or-v1-...）。');
+      alert('請先貼入 Google Gemini API Key（AIza...）或 OpenRouter Key。');
       setShowKeyInput(true);
       setScanMode('none');
       input.value = '';
@@ -969,6 +1054,10 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
     };
     const failModal = (message: string) => {
       setLabelHint({ ...blank, message });
+      setBreakdownItems([]);
+      setRefineQuery('');
+      setRefineError(null);
+      lastScanImageRef.current = null;
       setNewFood({
         name: blank.name,
         calories: 0,
@@ -1008,12 +1097,16 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
         return;
       }
       const note = photoNoteRef.current.trim().slice(0, 180);
+      lastScanImageRef.current = uploadImage;
       const result = await estimateFromPhoto(uploadImage, mode, gate, mimeType, note);
       const tagged = note
         ? { ...result, portionNote: [result.portionNote, `你寫：${note}`].filter(Boolean).join(' ') }
         : result;
       const usable = tagged.found || tagged.estimated || tagged.calories > 0 || tagged.protein > 0 || tagged.carbs > 0 || tagged.fats > 0;
       setLabelHint(tagged);
+      setBreakdownItems(tagged.items || []);
+      setRefineQuery('');
+      setRefineError(null);
       setNewFood({
         name: usable ? tagged.name : blank.name,
         calories: usable ? tagged.calories : 0,
@@ -1033,13 +1126,17 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
       const aborted = String(err?.name || err).includes('Abort') || rawMsg.includes('aborted') || rawMsg.includes('ABORTED');
       if (denied) setShowKeyInput(true);
       const detail = rawMsg.includes('INVALID_KEY')
-        ? 'OpenRouter API Key 無效或已過期，請檢查再試。'
+        ? 'API Key 無效或已過期，請檢查 Gemini / OpenRouter Key 再試。'
         : denied
-          ? '請先貼入 OpenRouter API Key（sk-or-v1-...）。'
+          ? '請先貼入 Google Gemini API Key（AIza...）或 OpenRouter Key。'
           : aborted
             ? '等太耐。用一張細啲嘅相再試。'
             : (rawMsg.trim() || blank.message);
       setLabelHint({ ...blank, message: detail });
+      setBreakdownItems([]);
+      setRefineQuery('');
+      setRefineError(null);
+      lastScanImageRef.current = null;
       setNewFood({
         name: blank.name,
         calories: 0,
@@ -1077,16 +1174,20 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
         portionNote: '',
         sourceUrl: '',
         sourceTitle: '',
-        message: '請先貼入 OpenRouter API Key（sk-or-v1-...）。',
+        message: '請先貼入 Google Gemini API Key（AIza...）或 OpenRouter Key。',
       });
       return;
     }
     setIsAiTextLoading(true);
     setLabelHint(null);
+    lastScanImageRef.current = null;
     try {
       const result = await lookupNutritionLabel(q, gate);
       const usable = result.found || result.estimated || result.calories > 0 || result.protein > 0 || result.carbs > 0 || result.fats > 0;
       setLabelHint(result);
+      setBreakdownItems(result.items || []);
+      setRefineQuery('');
+      setRefineError(null);
       setNewFood({
         name: usable ? result.name : q,
         calories: usable ? result.calories : 0,
@@ -1106,7 +1207,7 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
       const invalid = raw.includes('INVALID_KEY');
       const denied = invalid || raw.includes('GATE_REQUIRED') || raw.includes('KEY_REQUIRED');
       if (denied) setShowKeyInput(true);
-      const friendly = raw && !denied && !raw.includes('LOOKUP_FAILED') && !raw.includes('Origin') && !raw.includes('Failed to fetch') && !raw.includes('Load failed') && raw.length < 180 ? raw : '';
+      const friendly = raw && !denied && !raw.includes('LOOKUP_FAILED') && !raw.includes('Origin') && !raw.includes('Failed to fetch') && !raw.includes('Load failed') && raw.length < 220 ? raw : '';
       const missed: LabelLookup = {
         found: false,
         name: q,
@@ -1120,12 +1221,15 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
         sourceUrl: '',
         sourceTitle: '',
         message: invalid
-          ? 'OpenRouter API Key 無效或已過期，請重新貼入。'
+          ? 'API Key 無效或已過期，請檢查 Gemini / OpenRouter Key。'
           : denied
-            ? '請先貼入 OpenRouter API Key（sk-or-v1-...）。'
+            ? '請先貼入 Google Gemini API Key（AIza...）或 OpenRouter Key。'
             : (friendly || 'AI 估算失敗。數字留空，可以開 Google 或者自己填。'),
       };
       setLabelHint(missed);
+      setBreakdownItems([]);
+      setRefineQuery('');
+      setRefineError(null);
       setNewFood({
         name: q,
         calories: 0,
@@ -1179,6 +1283,10 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
   };
   const openManual = () => {
     setLabelHint(null);
+    setBreakdownItems([]);
+    setRefineQuery('');
+    setRefineError(null);
+    lastScanImageRef.current = null;
     setNewFood({ name: '', calories: 0, protein: 0, carbs: 0, fats: 0, isFavorite: false, baseAmount: 100, unit: 'g', category: 'Other' });
     setLogDate(selectedDate);
     setShowAddModal(true);
@@ -1416,10 +1524,17 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
             </button>
           </div>
 
-          {/* 1. AI Text + Photo Direct OpenRouter Block */}
+          {/* 1. AI Text + Photo Direct Gemini / OpenRouter Block */}
           <section className="pb-3.5 border-b border-[#DCDAD2] space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[13px] font-bold">AI 營養估算（文字 / 相片）</span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[13px] font-bold">AI 營養估算（文字 / 相片）</span>
+                {gate.trim() && (
+                  <span className="px-1.5 py-0.5 rounded bg-[#ECEBE4] border border-[#CFCBC0] font-mono text-[10px] text-[#57534E]">
+                    {detectAiProvider(gate) === 'gemini' ? 'Gemini' : 'OpenRouter'}
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => setShowKeyInput((v) => !v)}
@@ -1431,7 +1546,7 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
                   ? '更改 Key'
                   : nativeIos
                   ? '設定 AI Key'
-                  : '設定 OpenRouter Key'}
+                  : '設定 Gemini Key'}
               </button>
             </div>
 
@@ -1441,7 +1556,7 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
                   type="password"
                   autoComplete="off"
                   className="w-full px-2.5 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded font-mono text-xs outline-none focus:border-[#171717]"
-                  placeholder="貼入 OpenRouter API Key (sk-or-v1-...)"
+                  placeholder="貼入 Gemini API Key (AIza...) 或 OpenRouter Key"
                   value={gate}
                   onChange={(e) => {
                     setGate(e.target.value);
@@ -1449,15 +1564,11 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
                   }}
                 />
                 <p className="text-[11px] text-[#78716C] leading-snug">
-                  免費開 Key：
-                  <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" className="underline text-[#171717]">
-                    openrouter.ai/keys
+                  推薦直連 Gemini：
+                  <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="underline text-[#171717]">
+                    aistudio.google.com/apikey
                   </a>{' '}
-                  · 免費用戶去{' '}
-                  <a href="https://openrouter.ai/settings/privacy" target="_blank" rel="noopener noreferrer" className="underline text-[#171717]">
-                    settings/privacy
-                  </a>{' '}
-                  開 Enable free endpoints
+                  （貼 <span className="font-mono">AIza...</span> 自動切換，亦相容 OpenRouter Key）
                 </p>
               </div>
             ) : nativeIos && !gate.trim() ? (
@@ -1804,23 +1915,45 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
           <div className="bg-[#F5F5F1] border border-[#171717] rounded-md w-full max-w-md p-4 max-h-[85dvh] overflow-y-auto custom-scrollbar space-y-3.5">
             <div className="flex justify-between items-center pb-2 border-b border-[#171717]">
               <h2 className="text-sm font-bold">
-                {labelHint?.found ? '確認營養標籤' : labelHint ? '確認 AI 估算' : '手動新增食物'}
+                {labelHint?.found ? '確認營養標籤' : labelHint ? '確認 AI 拆件估算' : '手動新增食物'}
               </h2>
-              <button onClick={() => setShowAddModal(false)} className="text-[#57534E] hover:text-[#171717]">
+              <button onClick={closeAddModal} className="text-[#57534E] hover:text-[#171717]">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {labelHint && (
               <div
-                className={`p-2.5 rounded border text-xs space-y-1 ${
+                className={`p-2.5 rounded border text-xs space-y-1.5 ${
                   labelHint.found
                     ? 'bg-[#EDF3EC] border-[#B8D4BC] text-[#2E5A36]'
                     : 'bg-[#ECEBE4] border-[#CFCBC0] text-[#171717]'
                 }`}
               >
-                <p className="font-semibold">{labelHint.message || '確認數字後寫入日誌。'}</p>
-                {labelHint.portionNote && <p className="text-[#57534E]">{labelHint.portionNote}</p>}
+                <div className="flex items-start justify-between gap-2">
+                  <p className="font-semibold leading-snug">{labelHint.message || '確認數字後寫入日誌。'}</p>
+                  {labelHint.confidence && (
+                    <span
+                      className={`shrink-0 px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold border ${
+                        labelHint.confidence === 'high'
+                          ? 'bg-[#EDF3EC] text-[#2E5A36] border-[#B8D4BC]'
+                          : labelHint.confidence === 'low'
+                          ? 'bg-[#FDEBEC] text-[#9F2F2D] border-[#E6B8B7]'
+                          : 'bg-[#FAF9F6] text-[#57534E] border-[#CFCBC0]'
+                      }`}
+                    >
+                      {labelHint.confidence === 'high'
+                        ? '高信心'
+                        : labelHint.confidence === 'low'
+                        ? '粗略估算'
+                        : '中等信心'}
+                    </span>
+                  )}
+                </div>
+                {labelHint.scaleCue && (
+                  <p className="text-[11px] text-[#57534E]">比例參考：{labelHint.scaleCue}</p>
+                )}
+                {labelHint.portionNote && <p className="text-[#57534E] leading-snug">{labelHint.portionNote}</p>}
                 {labelHint.sourceUrl && (
                   <a href={labelHint.sourceUrl} target="_blank" rel="noopener noreferrer" className="block underline break-all">
                     {labelHint.sourceTitle || labelHint.sourceUrl}
@@ -1836,6 +1969,100 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
                     喺 Google 搜尋核對
                   </a>
                 )}
+              </div>
+            )}
+
+            {/* Itemized Breakdown & Live Portion Multiplier Controls */}
+            {breakdownItems.length > 0 && (
+              <div className="p-2.5 rounded border border-[#CFCBC0] bg-[#FAF9F6] space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-[#171717]">逐項拆件明細（點選即改份量）</span>
+                  <span className="font-mono text-[10px] text-[#78716C]">{breakdownItems.length} 項合計</span>
+                </div>
+                <div className="divide-y divide-[#E6E4DC]">
+                  {breakdownItems.map((item) => {
+                    const mult = item.multiplier ?? 1;
+                    const scaledKcal = Math.round(item.calories * mult);
+                    const scaledP = Math.round(item.protein * mult * 10) / 10;
+                    const scaledC = Math.round(item.carbs * mult * 10) / 10;
+                    const scaledF = Math.round(item.fats * mult * 10) / 10;
+                    return (
+                      <div key={item.id} className={`py-1.5 first:pt-0 last:pb-0 space-y-1 ${mult === 0 ? 'opacity-45' : ''}`}>
+                        <div className="flex items-baseline justify-between gap-2">
+                          <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
+                            <span className={`text-xs font-semibold text-[#171717] ${mult === 0 ? 'line-through' : ''}`}>
+                              {item.name}
+                            </span>
+                            {item.isHiddenOilOrSauce && (
+                              <span className="px-1 py-0.2 rounded bg-[#ECEBE4] border border-[#CFCBC0] text-[9px] text-[#57534E]">
+                                油/醬
+                              </span>
+                            )}
+                            <span className="text-[11px] text-[#78716C]">{item.portion}</span>
+                          </div>
+                          <span className="font-mono text-[11px] font-semibold text-[#171717] shrink-0">
+                            {scaledKcal} kcal
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] text-[#78716C]">
+                            P {scaledP}g · C {scaledC}g · F {scaledF}g
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {[
+                              { label: '走', val: 0 },
+                              { label: '半', val: 0.5 },
+                              { label: '1x', val: 1 },
+                              { label: '1.5x', val: 1.5 },
+                            ].map((opt) => (
+                              <button
+                                key={opt.label}
+                                type="button"
+                                onClick={() => handleItemMultiplier(item.id, opt.val)}
+                                className={`px-1.5 py-0.5 rounded font-mono text-[10px] border transition-colors ${
+                                  mult === opt.val
+                                    ? 'bg-[#171717] text-[#F5F5F1] border-[#171717]'
+                                    : 'bg-[#F5F5F1] text-[#57534E] border-[#CFCBC0]'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* One-Sentence Cantonese Follow-Up Refinement */}
+            {labelHint && !labelHint.found && (
+              <div className="space-y-1">
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    disabled={isAiRefining}
+                    value={refineQuery}
+                    onChange={(e) => setRefineQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleRefineEstimate();
+                    }}
+                    placeholder="睇錯／有調整？補一句重估（例：係去皮雞胸、走汁、下面無飯）"
+                    className="flex-1 min-w-0 px-2.5 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] focus:border-[#171717] rounded text-xs outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={isAiRefining || !refineQuery.trim()}
+                    onClick={handleRefineEstimate}
+                    className="px-2.5 py-1.5 bg-[#171717] text-[#F5F5F1] rounded text-xs font-semibold disabled:opacity-40 flex items-center gap-1 shrink-0"
+                  >
+                    {isAiRefining && <Loader2 className="w-3 h-3 animate-spin" />}
+                    <span>{isAiRefining ? '重估中' : '重估'}</span>
+                  </button>
+                </div>
+                {refineError && <p className="text-[11px] text-[#9F2F2D]">{refineError}</p>}
               </div>
             )}
 
@@ -2057,7 +2284,7 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
                   type="password"
                   autoComplete="off"
                   className="w-full px-2.5 py-1.5 bg-[#FAF9F6] border border-[#CFCBC0] rounded font-mono text-xs outline-none focus:border-[#171717]"
-                  placeholder="貼入 OpenRouter Key (sk-or-v1-...)"
+                  placeholder="貼入 Gemini Key (AIza...) 或 OpenRouter Key"
                   value={gate}
                   onChange={(e) => {
                     setGate(e.target.value);
@@ -2065,15 +2292,11 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
                   }}
                 />
                 <p className="text-[11px] text-[#78716C] leading-snug">
-                  免費攞 Key：
-                  <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer" className="underline text-[#171717]">
-                    openrouter.ai/keys
+                  推薦直連 Gemini：
+                  <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="underline text-[#171717]">
+                    aistudio.google.com/apikey
                   </a>{' '}
-                  · 免費用戶去{' '}
-                  <a href="https://openrouter.ai/settings/privacy" target="_blank" rel="noopener noreferrer" className="underline text-[#171717]">
-                    settings/privacy
-                  </a>{' '}
-                  開 Enable free endpoints
+                  （貼 <span className="font-mono">AIza...</span> 自動啟用，亦相容 OpenRouter）
                 </p>
               </div>
             )}

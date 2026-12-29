@@ -380,7 +380,7 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
     if (!file) return;
     const key = readAiApiKey();
     if (!key) {
-      setAiError('請先去「設定 → 01 AI 營養估算」貼入 OpenRouter API Key（sk-or-v1-...）。');
+      setAiError('請先去「設定 → 01 AI 營養估算」貼入 Gemini API Key（AIza...）或 OpenRouter Key。');
       return;
     }
     setIsAiBusy(true);
@@ -398,9 +398,9 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
       const raw = String(err?.message || err);
       setAiError(
         raw.includes('INVALID_KEY')
-          ? 'OpenRouter API Key 無效或已過期，請到「設定」檢查。'
+          ? 'API Key 無效或已過期，請到「設定」檢查。'
           : raw.includes('KEY_REQUIRED')
-          ? '請先到「設定」貼入 OpenRouter API Key。'
+          ? '請先到「設定」貼入 Gemini 或 OpenRouter API Key。'
           : raw
       );
     } finally {
@@ -413,7 +413,7 @@ export const MuscleAtlas: React.FC<MuscleAtlasProps> = ({
     if (!q) return;
     const key = readAiApiKey();
     if (!key) {
-      setAiError('請先去「設定 → 01 AI 營養估算」貼入 OpenRouter API Key（sk-or-v1-...）。');
+      setAiError('請先去「設定 → 01 AI 營養估算」貼入 Gemini API Key（AIza...）或 OpenRouter Key。');
       return;
     }
     setIsAiBusy(true);

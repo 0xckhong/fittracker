@@ -48,6 +48,9 @@ import {
   saveAiApiKey,
   readAiModelTier,
   saveAiModelTier,
+  detectAiProvider,
+  readCustomGeminiBaseUrl,
+  saveGeminiBaseUrl,
   lookupNutritionLabel,
 } from '../services/aiNutrition';
 import {
@@ -362,32 +365,35 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
   const [showCloudSettings, setShowCloudSettings] = useState<boolean>(() => !cloudConfig?.token);
   const [confirmCloudPull, setConfirmCloudPull] = useState(false);
 
-  // OpenRouter Direct AI Settings (stored strictly in localStorage)
+  // Direct AI Settings — Google Gemini (`AIza...`) recommended, OpenRouter (`sk-or-...`) compatible (stored strictly in localStorage)
   const [aiKey, setAiKey] = useState<string>(() => readAiApiKey());
   const [aiTier, setAiTier] = useState<AiModelTier>(() => readAiModelTier());
+  const [geminiBaseUrl, setGeminiBaseUrl] = useState<string>(() => readCustomGeminiBaseUrl());
   const [showAiSettings, setShowAiSettings] = useState<boolean>(() => !readAiApiKey());
   const [isTestingAi, setIsTestingAi] = useState<boolean>(false);
   const [aiTestMsg, setAiTestMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const activeAiProvider = detectAiProvider(aiKey);
 
   const handleTestAiConnection = async () => {
     if (!aiKey.trim()) {
-      setAiTestMsg({ text: '請先貼入 OpenRouter API Key（sk-or-v1-...）。', ok: false });
+      setAiTestMsg({ text: '請先貼入 Google Gemini API Key（AIza...）或 OpenRouter Key。', ok: false });
       return;
     }
     setIsTestingAi(true);
     setAiTestMsg(null);
     try {
       const res = await lookupNutritionLabel('一隻烚蛋', aiKey, aiTier);
-      const shortModel = (res.modelUsed || '').split('/').pop() || 'OpenRouter';
+      const shortModel = (res.modelUsed || '').split('/').pop() || (activeAiProvider === 'gemini' ? 'Gemini' : 'OpenRouter');
+      const providerLabel = res.providerUsed === 'gemini' ? 'Gemini' : 'OpenRouter';
       setAiTestMsg({
-        text: `AI 直連成功（模型：${shortModel} · 測試「一隻烚蛋」≈ ${res.calories} kcal / P ${res.protein}g）`,
+        text: `${providerLabel} 直連成功（${shortModel} · 測試「一隻烚蛋」≈ ${res.calories} kcal / P ${res.protein}g）`,
         ok: true,
       });
       setShowAiSettings(false);
     } catch (err: any) {
       const raw = String(err?.message || err);
       const text = raw.includes('INVALID_KEY')
-        ? 'OpenRouter API Key 無效或已過期，請檢查再試。'
+        ? 'API Key 無效或已過期，請檢查 Gemini / OpenRouter Key 再試。'
         : raw;
       setAiTestMsg({ text, ok: false });
     } finally {
@@ -1413,13 +1419,13 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                     <span className="font-mono text-[10px] text-[#78716C]">僅存於此裝置</span>
                   </div>
                   <p className="text-[11px] text-[#57534E] leading-relaxed">
-                    輸入 OpenRouter API Key 後，即可啟用 AI 影相估營養、廣東話飲食顧問及 AI 影機認型號；不設定亦可正常使用所有紀錄與圖譜功能。
+                    貼入 Google Gemini API Key（<span className="font-mono">AIza...</span>，推薦）或 OpenRouter Key（<span className="font-mono">sk-or-...</span>），即可啟用 AI 拆件估營養、廣東話飲食顧問及 AI 認器械；不設定亦可正常使用所有紀錄與圖譜功能。
                   </p>
                   <div className="flex gap-1.5">
                     <input
                       type="password"
                       autoComplete="off"
-                      placeholder="貼入 sk-or-v1-..."
+                      placeholder="貼入 Gemini Key (AIza...) 或 sk-or-..."
                       value={aiKey}
                       onChange={(e) => {
                         setAiKey(e.target.value);
@@ -1450,7 +1456,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                           : 'bg-[#F5F5F1] text-[#57534E] border-[#CFCBC0]'
                       }`}
                     >
-                      自動（優先高速模型）
+                      {activeAiProvider === 'gemini' ? '精準優先（Gemini Helium）' : '自動（優先高速模型）'}
                     </button>
                     <button
                       type="button"
@@ -1464,9 +1470,29 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                           : 'bg-[#F5F5F1] text-[#57534E] border-[#CFCBC0]'
                       }`}
                     >
-                      純免費模型（$0）
+                      {activeAiProvider === 'gemini' ? '極速省額（Flash-Lite）' : '純免費模型（$0）'}
                     </button>
                   </div>
+                  {activeAiProvider === 'gemini' && (
+                    <div>
+                      <label className="block text-[10px] text-[#78716C] mb-1">
+                        Gemini 代理網址（選填，留空則直連官方 API；香港免 VPN 時可填）
+                      </label>
+                      <input
+                        type="url"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        placeholder="留空 = https://generativelanguage.googleapis.com"
+                        value={geminiBaseUrl}
+                        onChange={(e) => {
+                          setGeminiBaseUrl(e.target.value);
+                          saveGeminiBaseUrl(e.target.value);
+                        }}
+                        className="w-full px-2.5 py-1.5 bg-[#F5F5F1] border border-[#CFCBC0] focus:border-[#171717] rounded font-mono text-[11px] outline-none"
+                      />
+                    </div>
+                  )}
                   {aiTestMsg && (
                     <div
                       className={`px-2.5 py-2 rounded text-xs font-medium border ${
@@ -1545,13 +1571,13 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
       {/* TAB 1 (WEB APP / PWA): CLOUD SYNC, AI & BACKUPS — preserved 100% intact for Jimmy's Mac/iPhone Web workflow */}
       {setupPage === 'home' && !nativeIos && (
         <div className="space-y-3">
-          {/* 01 · OpenRouter Direct AI */}
+          {/* 01 · Direct Gemini / OpenRouter AI */}
           <section className="border border-[#CFCBC0] bg-[#FAF9F6] rounded p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#DCDAD2]">
               <div className="flex items-baseline gap-2">
                 <span className="font-mono text-xs text-[#78716C]">01</span>
                 <h2 className="text-xs font-bold text-[#171717]">
-                  AI 營養估算（免 Netlify 香港直連）
+                  AI 營養估算（Gemini 直連／OpenRouter）
                 </h2>
               </div>
               <button
@@ -1565,25 +1591,29 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
 
             <p className="text-xs text-[#57534E] leading-relaxed">
               {aiKey.trim()
-                ? `已設定 OpenRouter Key（${
-                    aiTier === 'free'
-                      ? '純免費 $0 模型'
-                      : '自動：優先 Gemini Flash / 無餘額自動轉 $0 免費模型'
-                  }），支援 iPhone 影相及文字估卡路里。`
-                : '由瀏覽器直接連線 OpenRouter，100% 免經 Netlify，Key 只留喺呢部機 localStorage。'}
+                ? activeAiProvider === 'gemini'
+                  ? `已啟用 Google Gemini 直連（${
+                      aiTier === 'free' ? '極速省額：Flash-Lite' : '精準優先：Gemini Helium'
+                    }），支援逐項拆件估營養、油醬校正及一鍵重估。`
+                  : `已設定 OpenRouter Key（${
+                      aiTier === 'free'
+                        ? '純免費 $0 模型'
+                        : '自動：優先付費 Vision / 無餘額轉免費後備'
+                    }），支援 iPhone 影相及文字估卡路里。`
+                : '支援直接貼入 Google Gemini API Key（AIza...，推薦自用）或 OpenRouter Key（sk-or-...），Key 只留喺呢部機 localStorage。'}
             </p>
 
             {showAiSettings && (
               <div className="space-y-2.5 pt-2 border-t border-[#DCDAD2]">
                 <div>
                   <label className="block text-[11px] text-[#57534E] mb-1">
-                    OpenRouter API Key（不會寫入雲端或備份檔）
+                    API Key（支援 Gemini <span className="font-mono">AIza...</span> 或 OpenRouter <span className="font-mono">sk-or-...</span>，不會寫入雲端或備份檔）
                   </label>
                   <div className="flex gap-1.5">
                     <input
                       type="password"
                       autoComplete="off"
-                      placeholder="貼入 sk-or-v1-..."
+                      placeholder="貼入 Gemini Key (AIza...) 或 sk-or-v1-..."
                       value={aiKey}
                       onChange={(e) => {
                         setAiKey(e.target.value);
@@ -1602,7 +1632,18 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                     </button>
                   </div>
                   <p className="text-[11px] text-[#78716C] mt-1.5 leading-snug">
-                    1. 前往{' '}
+                    1. 個人自用推薦直接去{' '}
+                    <a
+                      href="https://aistudio.google.com/apikey"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[#171717] underline font-medium"
+                    >
+                      aistudio.google.com/apikey
+                    </a>{' '}
+                    建立 Gemini API Key（<span className="font-mono">AIza...</span>），香港使用需開 VPN 或於下方填代理網址。
+                    <br />
+                    2. 亦相容{' '}
                     <a
                       href="https://openrouter.ai/keys"
                       target="_blank"
@@ -1611,23 +1652,14 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                     >
                       openrouter.ai/keys
                     </a>{' '}
-                    建立 Key。
-                    <br />
-                    2. 如用 $0 免費帳號，請到{' '}
-                    <a
-                      href="https://openrouter.ai/settings/privacy"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[#171717] underline font-medium"
-                    >
-                      openrouter.ai/settings/privacy
-                    </a>{' '}
-                    開啟 <span className="font-semibold text-[#171717]">Enable free endpoints</span>。
+                    （免 VPN 香港直連）。
                   </p>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] text-[#57534E] mb-1">模型模式</label>
+                  <label className="block text-[11px] text-[#57534E] mb-1">
+                    模型模式（目前偵測：{activeAiProvider === 'gemini' ? 'Google Gemini' : 'OpenRouter'}）
+                  </label>
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
@@ -1641,7 +1673,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                           : 'bg-[#F5F5F1] text-[#57534E] border-[#CFCBC0]'
                       }`}
                     >
-                      自動（Flash + 免費後備）
+                      {activeAiProvider === 'gemini' ? '精準優先（Gemini Helium）' : '自動（付費 + 免費後備）'}
                     </button>
                     <button
                       type="button"
@@ -1655,10 +1687,31 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                           : 'bg-[#F5F5F1] text-[#57534E] border-[#CFCBC0]'
                       }`}
                     >
-                      純免費模型（$0）
+                      {activeAiProvider === 'gemini' ? '極速省額（Flash-Lite）' : '純免費模型（$0）'}
                     </button>
                   </div>
                 </div>
+
+                {activeAiProvider === 'gemini' && (
+                  <div>
+                    <label className="block text-[11px] text-[#57534E] mb-1">
+                      自訂 Gemini 代理網址（選填，留空即直連 Google 官方 API）
+                    </label>
+                    <input
+                      type="url"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      placeholder="https://generativelanguage.googleapis.com"
+                      value={geminiBaseUrl}
+                      onChange={(e) => {
+                        setGeminiBaseUrl(e.target.value);
+                        saveGeminiBaseUrl(e.target.value);
+                      }}
+                      className="w-full px-2.5 py-1.5 bg-[#F5F5F1] border border-[#CFCBC0] focus:border-[#171717] rounded font-mono text-xs outline-none"
+                    />
+                  </div>
+                )}
               </div>
             )}
 

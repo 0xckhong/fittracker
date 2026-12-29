@@ -147,10 +147,10 @@ export const MealAdvisorModal: React.FC<MealAdvisorModalProps> = ({
       const raw = String(err?.message || err);
       const friendly = raw.includes('KEY_REQUIRED')
         ? nativeIos
-          ? '請先到「設定 → 進階選項 → 個人 AI 服務 Key」貼入 API Key。'
-          : '請先到「設定 → 01 AI 營養估算」貼入 OpenRouter API Key（sk-or-v1-...）。'
+          ? '請先到「設定 → 進階選項 → 個人 AI 服務 Key」貼入 Gemini 或 OpenRouter API Key。'
+          : '請先到「設定 → 01 AI 營養估算」貼入 Gemini API Key（AIza...）或 OpenRouter Key。'
         : raw.includes('INVALID_KEY')
-        ? 'OpenRouter API Key 無效或已過期，請到「設定」檢查。'
+        ? 'API Key 無效或已過期，請到「設定」檢查。'
         : raw;
       setExchanges((prev) =>
         prev.map((item) =>
@@ -284,8 +284,8 @@ export const MealAdvisorModal: React.FC<MealAdvisorModalProps> = ({
               <p className="font-semibold">尚未設定個人 AI Key（選填）</p>
               <p className="leading-relaxed">
                 {nativeIos
-                  ? '如要啟用廣東話飲食顧問，請先到「設定 → 進階選項」貼入個人 OpenRouter AI Key（只需設定一次）。'
-                  : 'AI 廣東話飲食顧問需要共用你喺「設定 → 01 AI 營養估算」貼入嘅免費或付費 OpenRouter Key（只需貼一次）。'}
+                  ? '如要啟用廣東話飲食顧問，請先到「設定 → 進階選項」貼入個人 Gemini 或 OpenRouter AI Key（只需設定一次）。'
+                  : 'AI 廣東話飲食顧問會共用你喺「設定 → 01 AI 營養估算」貼入嘅 Gemini（AIza...）或 OpenRouter Key（只需貼一次）。'}
               </p>
               {onOpenSettings && (
                 <button
