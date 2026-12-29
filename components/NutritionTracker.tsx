@@ -1564,11 +1564,11 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
                   }}
                 />
                 <p className="text-[11px] text-[#78716C] leading-snug">
-                  推薦直連 Gemini：
+                  推薦用 Gemini（香港免 VPN 東京中轉）：
                   <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="underline text-[#171717]">
                     aistudio.google.com/apikey
                   </a>{' '}
-                  （貼 <span className="font-mono">AIza...</span> 自動切換，亦相容 OpenRouter Key）
+                  （貼 <span className="font-mono">AIza...</span> 即用，亦相容 OpenRouter Key）
                 </p>
               </div>
             ) : nativeIos && !gate.trim() ? (
@@ -2292,11 +2292,11 @@ export const NutritionTracker: React.FC<NutritionTrackerProps> = ({ foodLogs, se
                   }}
                 />
                 <p className="text-[11px] text-[#78716C] leading-snug">
-                  推薦直連 Gemini：
+                  推薦用 Gemini（香港免 VPN）：
                   <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="underline text-[#171717]">
                     aistudio.google.com/apikey
                   </a>{' '}
-                  （貼 <span className="font-mono">AIza...</span> 自動啟用，亦相容 OpenRouter）
+                  （貼 <span className="font-mono">AIza...</span> 即用，亦相容 OpenRouter）
                 </p>
               </div>
             )}

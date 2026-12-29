@@ -49,6 +49,7 @@ import {
   readAiModelTier,
   saveAiModelTier,
   detectAiProvider,
+  getActiveGeminiRouteLabel,
   readCustomGeminiBaseUrl,
   saveGeminiBaseUrl,
   lookupNutritionLabel,
@@ -1476,14 +1477,14 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                   {activeAiProvider === 'gemini' && (
                     <div>
                       <label className="block text-[10px] text-[#78716C] mb-1">
-                        Gemini 代理網址（選填，留空則直連官方 API；香港免 VPN 時可填）
+                        自訂代理網址（選填；目前自動行：{getActiveGeminiRouteLabel()}）
                       </label>
                       <input
                         type="url"
                         autoCapitalize="none"
                         autoCorrect="off"
                         spellCheck={false}
-                        placeholder="留空 = https://generativelanguage.googleapis.com"
+                        placeholder="留空 = 自動香港免 VPN（東京中轉）"
                         value={geminiBaseUrl}
                         onChange={(e) => {
                           setGeminiBaseUrl(e.target.value);
@@ -1592,7 +1593,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
             <p className="text-xs text-[#57534E] leading-relaxed">
               {aiKey.trim()
                 ? activeAiProvider === 'gemini'
-                  ? `已啟用 Google Gemini 直連（${
+                  ? `已啟用 Google Gemini（${getActiveGeminiRouteLabel()} · ${
                       aiTier === 'free' ? '極速省額：Flash-Lite' : '精準優先：Gemini Helium'
                     }），支援逐項拆件估營養、油醬校正及一鍵重估。`
                   : `已設定 OpenRouter Key（${
@@ -1641,7 +1642,7 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                     >
                       aistudio.google.com/apikey
                     </a>{' '}
-                    建立 Gemini API Key（<span className="font-mono">AIza...</span>），香港使用需開 VPN 或於下方填代理網址。
+                    建立 Gemini API Key（<span className="font-mono">AIza...</span>），已自動經東京節點中轉，<span className="font-semibold text-[#171717]">香港免開 VPN 即用</span>。
                     <br />
                     2. 亦相容{' '}
                     <a
@@ -1695,14 +1696,14 @@ export const ProfileSettings: React.FC<ProfileSettingsProps> = ({
                 {activeAiProvider === 'gemini' && (
                   <div>
                     <label className="block text-[11px] text-[#57534E] mb-1">
-                      自訂 Gemini 代理網址（選填，留空即直連 Google 官方 API）
+                      自訂 Gemini 代理網址（選填，留空即自動：{getActiveGeminiRouteLabel()}）
                     </label>
                     <input
                       type="url"
                       autoCapitalize="none"
                       autoCorrect="off"
                       spellCheck={false}
-                      placeholder="https://generativelanguage.googleapis.com"
+                      placeholder="留空 = 自動香港免 VPN（東京中轉）"
                       value={geminiBaseUrl}
                       onChange={(e) => {
                         setGeminiBaseUrl(e.target.value);

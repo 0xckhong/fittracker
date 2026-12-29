@@ -14,6 +14,7 @@
  */
 
 import { AtlasMuscleId, MachineLoadType, MealType } from '../types';
+import { getSupabaseEnvConfig } from './supabaseClient';
 
 export type AiModelTier = 'auto' | 'free';
 export type AiProvider = 'gemini' | 'openrouter';
@@ -58,6 +59,8 @@ const GEMINI_BASE_URL_STORAGE = 'fittracker_gemini_base_url';
 const LEGACY_GATE_STORAGE = 'fittracker_gate';
 
 const DEFAULT_GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com';
+const SUPABASE_GEMINI_PROXY_SLUG = 'fittracker-gemini-proxy';
+const SUPABASE_GEMINI_PROXY_REGION = 'ap-northeast-1';
 
 // Current Gemini models (per Gemini API docs — never use deprecated gemini-2.5/2.0/1.5)
 const GEMINI_ACCURATE_MODELS = [
@@ -200,6 +203,54 @@ export function saveGeminiBaseUrl(value: string): void {
   } catch {
     // ignore
   }
+}
+
+export function getActiveGeminiRouteLabel(): string {
+  if (readCustomGeminiBaseUrl()) return '自訂代理';
+  if (getSupabaseEnvConfig().source !== 'none') return '香港免 VPN（東京中轉）';
+  return 'Google 官方直連';
+}
+
+function resolveGeminiTransport(apiKey: string): {
+  endpoint: string;
+  headers: Record<string, string>;
+} {
+  const custom = readCustomGeminiBaseUrl().replace(/\/+$/, '');
+  if (custom && /^https?:\/\//i.test(custom) && custom !== DEFAULT_GEMINI_BASE_URL) {
+    const endpoint =
+      /\/interactions(\?|$)|\/functions\/v1\//i.test(custom)
+        ? custom
+        : `${custom}/v1/interactions`;
+    return {
+      endpoint,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+    };
+  }
+
+  const sb = getSupabaseEnvConfig();
+  if (sb.source !== 'none' && sb.url) {
+    const base = sb.url.replace(/\/+$/, '');
+    return {
+      endpoint: `${base}/functions/v1/${SUPABASE_GEMINI_PROXY_SLUG}?forceFunctionRegion=${SUPABASE_GEMINI_PROXY_REGION}`,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+        'x-region': SUPABASE_GEMINI_PROXY_REGION,
+        ...(sb.anonKey ? { apikey: sb.anonKey } : {}),
+      },
+    };
+  }
+
+  return {
+    endpoint: `${DEFAULT_GEMINI_BASE_URL}/v1/interactions`,
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+    },
+  };
 }
 
 // Keep legacy aliases so any existing imports remain compatible
@@ -752,16 +803,13 @@ async function attemptGeminiModel(
   outerSignal.addEventListener('abort', onOuterAbort, { once: true });
   const timer = setTimeout(() => localController.abort(), perModelTimeoutMs);
 
-  const endpoint = `${readGeminiBaseUrl()}/v1/interactions`;
+  const { endpoint, headers } = resolveGeminiTransport(apiKey);
 
   try {
     const send = (includeThinking: boolean, includeSchema: boolean, includeResolution: boolean) =>
       fetch(endpoint, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
+        headers,
         body: JSON.stringify(
           buildGeminiInteractionPayload(model, messages, opts, includeThinking, includeSchema, includeResolution)
         ),
@@ -770,20 +818,22 @@ async function attemptGeminiModel(
 
     let response = await send(true, Boolean(opts.responseSchema), Boolean(opts.imageResolution));
     let payload = await response.json().catch(() => ({}));
+    const readErr = (p: any) => {
+      const root = Array.isArray(p) ? p[0] : p;
+      return String(root?.error?.message || root?.error?.status || root?.message || '');
+    };
 
     // If a specific model rejects thinking_level / resolution / complex schema, retry once with lean options
     if (
       response.status === 400 &&
-      /thinking|resolution|schema|response_format|invalid_argument/i.test(
-        String(payload?.error?.message || payload?.error?.status || '')
-      ) &&
-      !/location is not supported|api key/i.test(String(payload?.error?.message || ''))
+      /thinking|resolution|schema|response_format|invalid_argument/i.test(readErr(payload)) &&
+      !/location is not supported|api key|api_key_invalid/i.test(readErr(payload))
     ) {
       response = await send(false, false, false);
       payload = await response.json().catch(() => ({}));
     }
 
-    const errMsg = String(payload?.error?.message || payload?.message || response.status);
+    const errMsg = readErr(payload) || String(response.status);
 
     if (
       response.status === 400 &&
